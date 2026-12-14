@@ -36,17 +36,29 @@
 
 ## 快速开始
 
-星帆内置 Web 控制台，无需单独部署前端、缓存或消息队列。从 [GitHub Releases](https://github.com/gitlayzer/vela/releases) 下载适合系统的程序或完整包，也可以拉取支持 **Linux amd64 / arm64** 的容器镜像。
+### 单文件部署（本机）
+
+只需 [compose.yaml](compose.yaml) 和 Docker Engine 28+、Compose v2.23.1+（Linux 容器，amd64 / arm64）。在空目录执行以下命令（Linux 将 `curl.exe` 换成 `curl`），自动启动 PostgreSQL 17 和内置 Web 控制台的星帆，无需源码、`.env` 或自备证书。
 
 ```powershell
-docker pull ghcr.io/gitlayzer/vela:v0.0.1
+curl.exe -fL https://raw.githubusercontent.com/gitlayzer/vela/main/compose.yaml -o compose.yaml
 ```
 
 ```powershell
-docker run --rm ghcr.io/gitlayzer/vela:v0.0.1 -help
+docker compose up -d
 ```
 
-### 首次安装
+```powershell
+docker compose logs setup vela
+```
+
+打开 [本机控制台](https://127.0.0.1:8790)。浏览器会提示自签名证书，先核对 `setup` 日志中的 SHA-256 指纹，再用 `vela` 日志中的 `initialPassword` 登录 `admin` 并立即改密。不要分享日志。仅映射本机 HTTPS，数据库不发布端口。
+
+在同一目录 `docker compose down` 后再启动会保留数据和密码。**不要使用 `down -v`**；请同时备份数据库和 `data-key` 密钥卷，参见[卷、证书与备份](docs/operations.md#compose)。
+
+### 手动部署（自备数据库）
+
+从 [GitHub Releases](https://github.com/gitlayzer/vela/releases) 下载程序或完整包，也可以使用镜像 `ghcr.io/gitlayzer/vela:v0.0.1`。
 
 准备独立的 UTF-8 PostgreSQL 数据库，建议 PostgreSQL 17 或 18。通过环境或 Secret 注入以下变量，不要将实际值写入仓库。
 

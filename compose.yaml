@@ -1,0 +1,217 @@
+# Docker Engine 28+ (Linux containers), Compose v2.23.1+. No build or .env.
+# docker compose up -d && docker compose logs setup vela
+# Verify the certificate fingerprint before signing in at https://127.0.0.1:8790.
+# Keep the volumes, especially data-key. Do not use `down -v` to restart.
+
+x-client: &client
+  PGHOST: postgres
+  PGDATABASE: vela
+  PGSSLMODE: verify-full
+  PGSSLROOTCERT: /auth/ca.crt
+  PGSSLCERT: /auth/client.crt
+  PGSSLKEY: /auth/client.key
+
+x-vela: &vela
+  image: ghcr.io/gitlayzer/vela:v0.0.1
+  user: "65532:65532"
+  read_only: true
+  tmpfs: [/tmp:mode=1777]
+  entrypoint:
+    - /tools/busybox
+    - sh
+    - -eu
+    - -c
+    - |
+      VELA_DATA_KEY=$$(/tools/busybox cat /key/data.key)
+      export VELA_DATA_KEY
+      export VELA_DATABASE_URL="postgresql://$$PGUSER@$$PGHOST/$$PGDATABASE?sslmode=verify-full"
+      if [ "$$PGUSER" = vela_runtime ]; then /vela -check; fi
+      exec /vela "$$@"
+    - vela
+
+services:
+  # The published scratch image has no shell. Supply one static executable only.
+  tools:
+    image: busybox:1.37.0-musl
+    network_mode: none
+    volumes: [tools:/tools]
+    command: [sh, -ec, 'cp /bin/busybox /tools/new && chmod 0555 /tools/new && mv /tools/new /tools/busybox']
+
+  setup:
+    image: postgres:17-bookworm
+    network_mode: none
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - data-key:/key
+      - owner:/owner
+      - runtime:/runtime
+    tmpfs: [/tmp]
+    entrypoint: [bash, -euc]
+    command:
+      - |
+        umask 077
+        cd /var/lib/postgresql/data
+        # Only a completely empty set of volumes may authorize initdb.
+        shopt -s nullglob dotglob
+        existing=(* /key/* /owner/* /runtime/*)
+        if (( $${#existing[@]} == 0 )); then
+          mkdir auth db
+          openssl rand -hex 32 > /key/data.key
+          openssl rand -hex 32 > auth/password
+          # The CA signing key lives only in tmpfs. No DB passwords for clients.
+          # Specify extensions ourselves instead of inheriting the system v3_ca.
+          printf '[req]\ndistinguished_name=dn\n[dn]\n' > /tmp/req.cnf
+          cert() {
+            openssl req -config /tmp/req.cnf -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$$2" \
+              -keyout "$$1.key" -out "$$1.crt" "$${@:3}" 2>/tmp/req.log || { cat /tmp/req.log >&2; exit 1; }
+          }
+          cert /tmp/ca vela-ca -x509 -addext basicConstraints=critical,CA:TRUE
+          cp /tmp/ca.crt auth/
+          issue() {
+            cert "$$@" -CA auth/ca.crt -CAkey /tmp/ca.key -addext basicConstraints=critical,CA:FALSE
+          }
+          issue auth/server postgres -addext subjectAltName=DNS:postgres -addext extendedKeyUsage=serverAuth
+          issue /owner/client vela_owner -addext extendedKeyUsage=clientAuth
+          issue /runtime/client vela_runtime -addext extendedKeyUsage=clientAuth
+          cp auth/ca.crt /owner/
+          cp auth/ca.crt /runtime/
+          cert /runtime/web localhost -x509 -addext basicConstraints=critical,CA:FALSE \
+            -addext subjectAltName=IP:127.0.0.1,DNS:localhost -addext extendedKeyUsage=serverAuth
+          chown -R postgres:postgres auth
+          chown -R 65532:65532 /key /owner /runtime
+          chmod 700 /key /owner /runtime
+          touch auth/ready db/.vela-init-once
+        fi
+        incomplete() { echo 'Incomplete volumes: restore the matching set.' >&2; exit 1; }
+        for file in /key/data.key auth/{password,ca.crt,server.crt,server.key} \
+                    /owner/{ca.crt,client.crt,client.key} /runtime/{ca.crt,client.crt,client.key,web.crt,web.key}; do
+          test -s "$$file" || incomplete
+        done
+        test -f auth/ready || incomplete
+        test -s db/PG_VERSION || test -f db/.vela-init-once || incomplete
+        openssl x509 -in /runtime/web.crt -noout -sha256 -fingerprint
+
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    environment:
+      PGDATA: /var/lib/postgresql/data/db
+      POSTGRES_DB: vela
+      POSTGRES_PASSWORD_FILE: /var/lib/postgresql/data/auth/password
+      POSTGRES_INITDB_ARGS: --encoding=UTF8
+    # Docker restarts can skip setup. Never let the official entrypoint silently
+    # replace a lost cluster: consume the one-time permit before invoking it.
+    entrypoint:
+      - bash
+      - -euc
+      - |
+        permit="$$PGDATA/.vela-init-once"
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          test -f "$$permit" || { echo 'Missing PostgreSQL data: refusing initdb.' >&2; exit 1; }
+          rm -- "$$permit"
+        elif [ -e "$$permit" ]; then
+          echo 'Unexpected initdb permit in existing cluster.' >&2; exit 1
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - postgres-guard
+    configs:
+      - source: hba
+        target: /etc/pg_hba.conf
+      - source: roles
+        target: /docker-entrypoint-initdb.d/roles.sql
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/pg_hba.conf
+      - -c
+      - ssl=on
+      - -c
+      - ssl_ca_file=/var/lib/postgresql/data/auth/ca.crt
+      - -c
+      - ssl_cert_file=/var/lib/postgresql/data/auth/server.crt
+      - -c
+      - ssl_key_file=/var/lib/postgresql/data/auth/server.key
+    healthcheck:
+      # The temporary initdb server accepts Unix sockets but has no TCP listener.
+      test: [CMD-SHELL, "gosu postgres psql -XAtq -d vela -c 'SHOW listen_addresses' | grep -q ."]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  migrate:
+    <<: *vela
+    depends_on:
+      postgres: {condition: service_healthy}
+      tools: {condition: service_completed_successfully}
+    volumes: [tools:/tools:ro, data-key:/key:ro, owner:/auth:ro]
+    environment:
+      <<: *client
+      PGUSER: vela_owner
+    command: [-migrate]
+
+  grants:
+    image: postgres:17-bookworm
+    user: "65532:65532"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    volumes: [owner:/auth:ro]
+    environment:
+      <<: *client
+      PGUSER: vela_owner
+    entrypoint: [psql, -X, -w, -v, ON_ERROR_STOP=1, -c]
+    # Keep in sync with deploy/runtime-grants.sql.
+    command:
+      - |
+        BEGIN;
+        GRANT USAGE ON SCHEMA vela TO vela_runtime;
+        GRANT SELECT ON ALL TABLES IN SCHEMA vela TO vela_runtime;
+        GRANT UPDATE (generation,audit_seq,proposal_seq,event_seq) ON vela.control TO vela_runtime;
+        GRANT INSERT ON vela.revisions,vela.events,vela.token_names TO vela_runtime;
+        GRANT INSERT,UPDATE ON vela.namespaces,vela.heads,vela.proposals TO vela_runtime;
+        GRANT INSERT,UPDATE,DELETE ON vela.gray TO vela_runtime;
+        GRANT INSERT,DELETE ON vela.tokens,vela.changes TO vela_runtime;
+        GRANT INSERT,UPDATE ON vela.users TO vela_runtime;
+        GRANT INSERT,DELETE ON vela.sessions TO vela_runtime;
+        GRANT INSERT,DELETE ON vela.channels TO vela_runtime;
+        GRANT INSERT,UPDATE ON vela.outbox TO vela_runtime;
+        COMMIT;
+
+  vela:
+    <<: *vela
+    restart: unless-stopped
+    depends_on:
+      grants: {condition: service_completed_successfully}
+    volumes: [tools:/tools:ro, data-key:/key:ro, runtime:/auth:ro]
+    environment:
+      <<: *client
+      PGUSER: vela_runtime
+    command: [-listen, '0.0.0.0:8790', -tls-cert, /auth/web.crt, -tls-key, /auth/web.key]
+    ports: ["127.0.0.1:8790:8790"]
+    healthcheck:
+      test: [CMD, /tools/busybox, wget, --no-check-certificate, -qO, /dev/null, 'https://127.0.0.1:8790/readyz']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+configs:
+  hba:
+    content: |
+      local all postgres peer
+      hostssl vela vela_owner,vela_runtime all cert
+  roles:
+    content: |
+      CREATE ROLE vela_owner LOGIN;
+      CREATE ROLE vela_runtime LOGIN;
+      REVOKE ALL ON DATABASE vela FROM PUBLIC;
+      GRANT CONNECT, CREATE ON DATABASE vela TO vela_owner;
+      GRANT CONNECT ON DATABASE vela TO vela_runtime;
+
+volumes:
+  pgdata:
+  data-key:
+  owner:
+  runtime:
+  tools:

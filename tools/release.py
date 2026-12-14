@@ -36,6 +36,14 @@ def check_version(tag):
     image = 'ghcr.io/gitlayzer/vela:' + VERSION
     if Path('deploy/kubernetes.yaml').read_text(encoding='utf8').count('image: ' + image + '\n') != 2:
         raise SystemExit('Both Kubernetes images must match VERSION')
+    compose = Path('compose.yaml').read_text(encoding='utf8')
+    images = [line.strip() for line in compose.splitlines() if line.strip().startswith('image: ghcr.io/')]
+    if images != ['image: ' + image]:
+        raise SystemExit('The shared Compose image must match VERSION')
+    grants = Path('deploy/runtime-grants.sql').read_text(encoding='utf8').splitlines()
+    sql = '\n'.join(line for line in grants if not line.startswith('--'))
+    if sql not in '\n'.join(line.strip() for line in compose.splitlines()):
+        raise SystemExit('Compose permissions must match deploy/runtime-grants.sql')
     readme = Path('README.md').read_text(encoding='utf8')
     if image not in readme or 'releases/tag/' + VERSION + '"' not in readme:
         raise SystemExit('Update the image and release links in README.md')
@@ -99,7 +107,8 @@ def main():
     OUT.mkdir(exist_ok=True)
     paths = [Path(f) for f in ['README.md', 'LICENSE', 'VERSION', 'THIRD-PARTY-NOTICES.txt', 'go.mod', 'go.sum',
                                '.gitattributes', '.github/workflows/ci.yml',
-                               '.gitignore', '.dockerignore', 'Dockerfile', 'tools/release.py']]
+                               '.gitignore', '.dockerignore', 'Dockerfile', 'compose.yaml',
+                               'tools/release.py', 'tools/compose_smoke.py']]
     paths.extend(Path('docs') / f for f in DOCS)
     paths.extend(Path('.').glob('*.go'))
     for directory, patterns in [

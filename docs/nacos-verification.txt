@@ -1,0 +1,131 @@
+Vela / pre-publication SDK verification / Windows x64 / loopback / isolated PGlite / 2026-12-14
+
+1.4.8 === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 3 configuration revisions in the test namespace
+    nacos_interop_test.go:53: 1.4.8 PASS publish-read
+    nacos_interop_test.go:53: 1.4.8 PASS listen
+    nacos_interop_test.go:53: 1.4.8 SKIP cas unsupported
+    nacos_interop_test.go:53: 1.4.8 PASS delete
+--- PASS: TestNacosExternal (6.67s)
+PASS
+
+3.3.1 === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 4 configuration revisions in the test namespace
+    nacos_interop_test.go:53: 3.3.1 PASS publish-read
+    nacos_interop_test.go:53: 3.3.1 PASS listen
+    nacos_interop_test.go:53: 3.3.1 PASS cas-match
+    nacos_interop_test.go:53: 3.3.1 PASS cas-stale
+    nacos_interop_test.go:53: 3.3.1 PASS delete
+--- PASS: TestNacosExternal (8.00s)
+PASS
+
+2.5.5 === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 4 configuration revisions in the test namespace
+    nacos_interop_test.go:53: 2.5.5 PASS publish-read
+    nacos_interop_test.go:53: 2.5.5 PASS listen
+    nacos_interop_test.go:53: 2.5.5 PASS cas-match
+    nacos_interop_test.go:53: 2.5.5 PASS cas-stale
+    nacos_interop_test.go:53: 2.5.5 PASS delete
+--- PASS: TestNacosExternal (8.41s)
+PASS
+
+http === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 3 configuration revisions in the test namespace
+    nacos_interop_test.go:53: OK load | DATA_ID interop-py-http-6a5403f3be2944c4b45dd6d3a3e33fcf | OK login | OK publish | OK read | OK subscribe | OK update | OK callback | OK reread | OK delete | OK absent
+--- PASS: TestNacosExternal (2.88s)
+PASS
+
+spring === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 3 configuration revisions in the test namespace
+    nacos_interop_test.go:53: spring PASS publish-read
+    nacos_interop_test.go:53: spring PASS spring-load
+    nacos_interop_test.go:53: spring PASS spring-refresh
+    nacos_interop_test.go:53: spring PASS delete
+--- PASS: TestNacosExternal (9.09s)
+PASS
+
+dotnet === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 3 configuration revisions in the test namespace
+    nacos_interop_test.go:53: OK load | DATA_ID interop-dotnet-2cb46778d63e4731bc075343a9aa74c9 | OK login | OK publish | OK read | OK update | OK callback | OK reread | OK delete | OK absent
+--- PASS: TestNacosExternal (4.97s)
+PASS
+
+dotnet-http === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 3 configuration revisions in the test namespace
+    nacos_interop_test.go:53: OK load | DATA_ID interop-dotnet-1c0c288ad81c4a858b155b0af6c4fe7d | OK login | OK publish | OK read | OK update | OK callback | OK reread | OK delete | OK absent
+--- PASS: TestNacosExternal (1.86s)
+PASS
+
+node === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 3 configuration revisions in the test namespace
+    nacos_interop_test.go:53: OK load | DATA_ID interop-node-4a7df6294d6447ca9541fa9939658c6f | OK publish | OK read | OK initial | OK update | OK callback | OK reread | OK delete | OK absent
+--- PASS: TestNacosExternal (12.10s)
+PASS
+
+gov1 === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 3 configuration revisions in the test namespace
+    nacos_interop_test.go:53: gov1 PASS publish read callback update delete cas=unsupported
+--- PASS: TestNacosExternal (2.36s)
+PASS
+
+grpc === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 3 configuration revisions in the test namespace
+    nacos_interop_test.go:53: OK load | DATA_ID interop-py-grpc-c8db587fd1894f31bed5575c3d526e71 | OK login | OK publish | OK subscribe | OK read | OK initial | OK update | OK callback | OK reread | OK delete | OK absent
+--- PASS: TestNacosExternal (20.24s)
+PASS
+
+gov2 === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 4 configuration revisions in the test namespace
+    nacos_interop_test.go:53: gov2 PASS publish read callback update delete cas=matched,stale-rejected
+--- PASS: TestNacosExternal (7.21s)
+PASS
+
+=== RUN   TestNacosReaderReconnect
+    nacos_reconnect_test.go:84: SDK callback before
+    nacos_reconnect_test.go:84: SDK callback push1
+    nacos_reconnect_test.go:84: SDK callback push2
+    nacos_reconnect_test.go:84: SDK callback offline
+    nacos_reconnect_test.go:84: SDK callback after
+--- PASS: TestNacosReaderReconnect (6.61s)
+PASS
+
+Spring retest with environment placeholders as shown in the console
+spring === RUN   TestNacosExternal
+    nacos_interop_test.go:50: observed 3 configuration revisions in the test namespace
+    nacos_interop_test.go:53: spring PASS publish-read
+    nacos_interop_test.go:53: spring PASS spring-load
+    nacos_interop_test.go:53: spring PASS spring-refresh
+    nacos_interop_test.go:53: spring PASS delete
+--- PASS: TestNacosExternal (5.65s)
+PASS
+
+Slow consumers on two gRPC connections, 64 KiB static stream window
+=== RUN   TestNacosSlowConsumers
+    nacos_slow_test.go:81: unread stream reclaimed after 10.0168724s, 519 notifications accepted before stall
+    nacos_slow_test.go:93: unacknowledged stream reclaimed after 39.9938157s
+--- PASS: TestNacosSlowConsumers (41.34s)
+PASS
+
+Staged connections, no retries allowed
+=== RUN   TestNacosFanout
+    nacos_rpc_test.go:292: HTTP 500 + gRPC 500, TCP retries 0, publish through final client close 22.6531ms
+--- PASS: TestNacosFanout (1.33s)
+=== RUN   TestNacosFanout
+    nacos_rpc_test.go:292: HTTP 500 + gRPC 500, TCP retries 0, publish through final client close 21.8706ms
+--- PASS: TestNacosFanout (1.31s)
+=== RUN   TestNacosFanout
+    nacos_rpc_test.go:292: HTTP 500 + gRPC 500, TCP retries 0, publish through final client close 30.5144ms
+--- PASS: TestNacosFanout (1.29s)
+PASS
+
+Simultaneous connections, up to 3 retries per TCP connection
+=== RUN   TestNacosFanout
+    nacos_rpc_test.go:292: HTTP 500 + gRPC 500, TCP retries 739, publish through final client close 24.1295ms
+--- PASS: TestNacosFanout (1.44s)
+=== RUN   TestNacosFanout
+    nacos_rpc_test.go:292: HTTP 500 + gRPC 500, TCP retries 667, publish through final client close 44.9559ms
+--- PASS: TestNacosFanout (1.50s)
+=== RUN   TestNacosFanout
+    nacos_rpc_test.go:292: HTTP 500 + gRPC 500, TCP retries 671, publish through final client close 29.5149ms
+--- PASS: TestNacosFanout (1.52s)
+PASS

@@ -1,0 +1,128 @@
+# Apply this Job separately. Wait for completion and apply runtime-grants.sql before the Deployment.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vela-migrate-002
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: ghcr.io/gitlayzer/vela:v0.0.1
+          args: ["-migrate"]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          env:
+            - name: VELA_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: vela-migration, key: url}}
+            - name: VELA_DATA_KEY
+              valueFrom: {secretKeyRef: {name: vela-runtime, key: data-key}}
+          volumeMounts:
+            - {name: ca, mountPath: /db-ca, readOnly: true}
+      volumes:
+        - name: ca
+          configMap: {name: vela-pg-ca}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vela
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {app: vela}
+  template:
+    metadata:
+      labels: {app: vela}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: vela}}
+      containers:
+        - name: vela
+          image: ghcr.io/gitlayzer/vela:v0.0.1
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          # Optional Nacos Config SDK ingress. Enable all three commented sections together.
+          # args: ["-listen", "0.0.0.0:8790", "-tls-cert", "/tls/tls.crt", "-tls-key", "/tls/tls.key", "-nacos-listen", "0.0.0.0:8848"]
+          ports:
+            - {name: https, containerPort: 8790}
+            # - {name: nacos-http, containerPort: 8848}
+            # - {name: nacos-grpc, containerPort: 9848}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          env:
+            - name: GOMEMLIMIT
+              value: 768MiB
+            - name: VELA_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: vela-runtime, key: url}}
+            - name: VELA_DATA_KEY
+              valueFrom: {secretKeyRef: {name: vela-runtime, key: data-key}}
+            # Optional, used only to build trusted approval deep links.
+            - name: VELA_PUBLIC_URL
+              valueFrom: {configMapKeyRef: {name: vela-console, key: origin, optional: true}}
+          startupProbe:
+            httpGet: {path: /readyz, port: https, scheme: HTTPS}
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /readyz, port: https, scheme: HTTPS}
+            periodSeconds: 3
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+            periodSeconds: 15
+            failureThreshold: 3
+          volumeMounts:
+            - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: ca, mountPath: /db-ca, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tls
+          secret: {secretName: vela-server-tls}
+        - name: ca
+          configMap: {name: vela-pg-ca}
+        - name: tmp
+          emptyDir: {sizeLimit: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vela
+spec:
+  type: ClusterIP
+  selector: {app: vela}
+  ports:
+    - {name: https, port: 443, targetPort: https}
+    # - {name: nacos-http, port: 8848, targetPort: nacos-http}
+    # - {name: nacos-grpc, port: 9848, targetPort: nacos-grpc}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: vela
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: vela}

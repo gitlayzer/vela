@@ -1,0 +1,8 @@
+{
+  "name": "nacos-config-interop",
+  "private": true,
+  "dependencies": {
+    "nacos": "2.6.3",
+    "nacos-config": "2.6.3"
+  }
+}

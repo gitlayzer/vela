@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-labelledby="title desc">
+  <title id="title">Vela 星帆</title>
+  <desc id="desc">一颗四角星照亮深蓝海面上的双帆。</desc>
+  <defs>
+    <linearGradient id="sky" x1="0.15" y1="0" x2="0.86" y2="1">
+      <stop stop-color="#142c95"/>
+      <stop offset="0.58" stop-color="#3058ed"/>
+      <stop offset="1" stop-color="#4c97ff"/>
+    </linearGradient>
+    <linearGradient id="canvas" x1="0.6" y1="0" x2="0.16" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#d5eeff"/>
+    </linearGradient>
+    <clipPath id="bounds"><rect x="4" y="4" width="152" height="152" rx="40"/></clipPath>
+  </defs>
+  <g clip-path="url(#bounds)">
+    <path fill="url(#sky)" d="M4 4h152v152H4z"/>
+    <path fill="#7bd9ff" opacity=".26" d="M4 115c50-25 93 21 152-18v59H4Z"/>
+    <path fill="#0d2eaf" opacity=".55" d="M4 122c43-20 100 27 152-13v47H4Z"/>
+    <path fill="#fff" d="M47 24c2 13 4 15 16 17-12 2-14 4-16 17-2-13-4-15-16-17 12-2 14-4 16-17Z"/>
+    <path fill="url(#canvas)" d="M89 22C72 39 43 77 28 98c21-5 37-6 51-4 0-24 4-49 10-72Z"/>
+    <path fill="#93d7ff" d="M93 38c13 25 25 43 39 63-16-5-32-7-45-7 4-21 6-41 6-56Z"/>
+    <path fill="#fff" d="M90 69c8 10 17 20 28 28-10-2-22-3-31-3Z" opacity=".7"/>
+    <path fill="#fff" d="M25 106c36-8 71-7 112 2l-23 14c-22 0-46-7-69-7Z"/>
+    <path fill="#8ae1ff" d="M44 127c28-6 52 7 76 3-25 11-49-4-76-3Z"/>
+  </g>
+</svg>

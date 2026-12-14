@@ -1,0 +1,16 @@
+// shadcn/ui · https://ui.shadcn.com/r/styles/new-york-v4/spinner.json
+import { cn } from '@/lib/utils'
+import { Loader2Icon } from 'lucide-react'
+
+function Spinner({ className, ...props }: React.ComponentProps<'svg'>) {
+  return (
+    <Loader2Icon
+      role="status"
+      aria-label="正在加载"
+      className={cn('size-4 animate-spin', className)}
+      {...props}
+    />
+  )
+}
+
+export { Spinner }

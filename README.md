@@ -3,14 +3,16 @@
 </p>
 <h1 align="center">星帆 · Vela</h1>
 <p align="center"><strong>面向团队的开源配置中心</strong></p>
-<p align="center">多环境管理 · 变更审批 · 灰度发布 · 动态订阅 · 版本回滚</p>
+<p align="center">多环境 &nbsp;·&nbsp; 审批 &nbsp;·&nbsp; 灰度 &nbsp;·&nbsp; 订阅 &nbsp;·&nbsp; 回滚</p>
 <p align="center">
-  <a href="https://github.com/gitlayzer/vela/actions/workflows/ci.yml"><img src="https://github.com/gitlayzer/vela/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://github.com/gitlayzer/vela/releases/tag/v0.0.1">v0.0.1</a> ·
-  <a href="https://github.com/gitlayzer/vela/pkgs/container/vela">容器镜像</a> ·
-  <a href="docs/operations.md">部署手册</a> ·
-  <a href="docs/nacos.md">Nacos SDK</a> ·
-  <a href="LICENSE">MIT</a>
+  <a href="https://github.com/gitlayzer/vela/actions/workflows/ci.yml"><img src="https://github.com/gitlayzer/vela/actions/workflows/ci.yml/badge.svg?branch=main" height="20" alt="main 分支 CI 状态"></a>&nbsp;
+  <a href="https://github.com/gitlayzer/vela/releases/tag/v0.0.1"><img src="https://img.shields.io/badge/release-v0.0.1-3058ED?labelColor=343B43" height="20" alt="下载 v0.0.1"></a>&nbsp;
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-256688?labelColor=343B43" height="20" alt="MIT 许可证"></a>
+</p>
+<p align="center">
+  <a href="docs/operations.md">部署手册</a> &emsp;
+  <a href="https://github.com/gitlayzer/vela/pkgs/container/vela">容器镜像</a> &emsp;
+  <a href="docs/nacos.md">Nacos SDK</a>
 </p>
 
 **星帆**把网关路由、缓存策略、功能开关等应用配置集中到一个中文控制台。开发者提交变更，审批人对比差异，应用订阅更新。发布后，团队可以查到谁改了什么，也可以回滚到之前的稳定版本。
@@ -110,12 +112,3 @@ npm --prefix frontend run build
 ```powershell
 go build -mod=readonly -trimpath -o vela.exe .
 ```
-
-[GitHub Actions](.github/workflows/ci.yml) 在分支推送和 Pull Request 上检查代码、运行测试并构建双架构镜像，**不会推送镜像**。只有推送与 [VERSION](VERSION) 一致的 `vX.Y.Z` 标签，并且全部检查通过，才会发布对应版本的 GHCR 镜像和 GitHub Release。详见[发布说明](docs/releasing.md)。
-
-## 进一步阅读
-
-- [架构与一致性](docs/architecture.md) · [账号、审批和通知](docs/access.md) · [测试方法与边界](docs/validation.md)
-- [部署、升级与灾备](docs/operations.md) · [原生 Go 订阅示例](examples/watch/main.go) · [Nacos 联调记录](docs/nacos-verification.txt)
-
-Vela 采用 [MIT 许可证](LICENSE)。第三方组件的许可证与声明见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。

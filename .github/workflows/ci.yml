@@ -171,4 +171,4 @@ jobs:
           printf '### 容器镜像 · Linux amd64 / arm64\n\n```sh\ndocker pull %s\n```\n\n镜像索引摘要：`%s`\n\n' "$IMAGE" "$DIGEST" >> "$RUNNER_TEMP/notes.md"
           printf '完整包包含 Windows amd64、Linux amd64 / arm64、内嵌控制台、源码和文档。独立程序和压缩包请使用同版 SHA-256 清单校验。\n\n[部署手册](%s/%s/blob/%s/docs/operations.md) · [SDK 接入](%s/%s/blob/%s/docs/nacos.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Vela 星帆 $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" ./*
+            --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" ./*

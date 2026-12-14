@@ -1,8 +1,9 @@
 <p align="center">
   <img src="docs/brand/vela.svg" alt="Vela 星帆标志" width="120" height="120">
 </p>
-<h1 align="center">Vela · 星帆</h1>
-<p align="center"><strong>用 Go 和 PostgreSQL 管理应用配置，发布前能审批，发布后能追溯、能回滚。</strong></p>
+<h1 align="center">星帆 · Vela</h1>
+<p align="center"><strong>面向团队的开源配置中心</strong></p>
+<p align="center">多环境管理 · 变更审批 · 灰度发布 · 动态订阅 · 版本回滚</p>
 <p align="center">
   <a href="https://github.com/gitlayzer/vela/actions/workflows/ci.yml"><img src="https://github.com/gitlayzer/vela/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/gitlayzer/vela/releases/tag/v0.0.1">v0.0.1</a> ·
@@ -12,19 +13,28 @@
   <a href="LICENSE">MIT</a>
 </p>
 
-Vela 把中文 Web 控制台和配置服务打包进同一个可执行文件。多个实例共享 PostgreSQL，读取走内存快照，配置提交后按键通知订阅者。无需额外部署 Redis、消息队列或前端服务器。
+**星帆**把网关路由、缓存策略、功能开关等应用配置集中到一个中文控制台。开发者提交变更，审批人对比差异，应用订阅更新。发布后，团队可以查到谁改了什么，也可以回滚到之前的稳定版本。
 
-![Vela 配置列表：在同一命名空间查看已发布和灰度中的配置](docs/screenshots/console.png)
+![星帆控制台：网关配置 gateway.yaml 已发布，路由配置 routing.json 正在灰度验证](docs/screenshots/console.png)
 
-## 一条配置如何上线
+上图中的 `routing.json` 正在灰度验证新的路由超时设置。你可以先让两台网关实例读取新值，其余实例继续使用正式版本。验证通过后，选择「转为全量」；如果出现异常，选择「撤销灰度」，无需手动改回原值。
 
-1. **编辑与比较**：用命名空间、分组和 Data ID 定位配置。校验 JSON、YAML、TOML 等格式，比较改动。旧版本提交发生冲突时不会覆盖新内容。
-2. **审批或灰度**：开发者可以指定审批人，通过飞书或 Lark 通知。受保护空间强制双人审批；未保护空间可按实例或比例灰度。
-3. **分发与回滚**：客户端通过 SSE、HTTP 长轮询或 gRPC 收到变更。每次发布保留作者和历史版本，回滚会创建新版本，误删的配置可以从回收站恢复。
+## 核心功能
+
+| 功能 | 在星帆里可以做什么 |
+| --- | --- |
+| **多环境管理** | 用命名空间隔离开发、测试和生产环境，按应用或业务分组。可搜索配置名、说明和正文，也可批量导入、导出。 |
+| **编辑与对比** | 校验 JSON、YAML 和 TOML 语法，逐行对比修改前后的内容。多人同时编辑时，星帆会拦截基于旧版本的提交，避免覆盖他人的改动。 |
+| **审批与通知** | 为生产空间开启双人审批，提交人不能自批。可指定审批人，通过绑定的飞书或 Lark 群机器人发送待办通知。 |
+| **灰度发布** | 在未开启审批保护的空间，按实例名单或比例试用新版本。可随时调整范围、撤销灰度或转为全量。 |
+| **配置订阅** | 应用可订阅单条或多条配置，变更后按需获取新值。已有 Nacos 配置客户端可按[兼容清单](docs/nacos.md)接入。 |
+| **历史与回滚** | 查看谁在何时改了什么，对比历史版本并回滚。回滚会生成新版本，原有记录仍保留；误删的配置可从回收站恢复。 |
+| **权限与审计** | 按角色和命名空间分配查看、提交和审批权限，在审计记录中追溯操作。每个应用的只读令牌可单独签发和撤销。 |
+| **加密与备份** | 配置正文、灰度内容和审批申请加密存储。管理员可下载加密备份，按[恢复手册](docs/operations.md)在独立数据库中恢复。 |
 
 ## 快速开始
 
-从 [GitHub Releases](https://github.com/gitlayzer/vela/releases) 下载适合系统的程序或完整包。容器镜像支持 **Linux amd64 / arm64**，Docker 会按主机架构选择对应镜像。
+星帆内置 Web 控制台，无需单独部署前端、缓存或消息队列。从 [GitHub Releases](https://github.com/gitlayzer/vela/releases) 下载适合系统的程序或完整包，也可以拉取支持 **Linux amd64 / arm64** 的容器镜像。
 
 ```powershell
 docker pull ghcr.io/gitlayzer/vela:v0.0.1

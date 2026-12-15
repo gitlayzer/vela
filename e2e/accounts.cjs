@@ -67,7 +67,9 @@ async function shot(page, label) {
 }
 async function noStorage(page) {
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
-  assert.equal((await page.context().cookies()).length, 0);
+  const cookies = await page.context().cookies(origin + "/v1/session");
+  assert.equal(cookies.length, 1);
+  assert.ok(cookies[0].httpOnly && cookies[0].sameSite === "Strict" && cookies[0].path === "/v1/");
 }
 async function checkTemporary(page, result) {
   await page.locator("#temporaryPassword").waitFor();
@@ -109,12 +111,30 @@ async function firstChange(browser, initial) {
   await page.locator("#newPassword").waitFor();
   await page.locator("#confirmPassword").waitFor();
   assert.equal(await page.locator(".workbench,#rail").count(), 0);
-  await send("GET", "/v1/spaces", restricted.token, undefined, 403);
-  await send("GET", "/v1/users", restricted.token, undefined, 403);
+  assert.ok(restricted.sessionId && !restricted.token);
+  const restrictedApi = await session(old, true);
+  await send("GET", "/v1/spaces", restrictedApi, undefined, 403);
+  await send("GET", "/v1/users", restrictedApi, undefined, 403);
   await noStorage(page);
   await shot(page, "first-change");
   await page.setViewportSize({ width: 375, height: 812 });
   await shot(page, "first-change-mobile");
+  const [restored] = await Promise.all([
+    page.waitForResponse((r) => r.url() === origin + "/v1/session"), page.reload(),
+  ]);
+  const resume = await restored.json();
+  assert.ok(resume.mustChange && !resume.token && resume.sessionId === restricted.sessionId);
+  assert.equal(resume.expiresAt, restricted.expiresAt);
+  await page.locator("#currentPassword").waitFor();
+  assert.ok(!(await page.inputValue("#currentPassword")));
+  assert.equal(await page.locator(".workbench,#rail").count(), 0);
+  await page.fill("#currentPassword", password());
+  await page.fill("#newPassword", developer.password);
+  await page.fill("#confirmPassword", developer.password);
+  await page.press("#confirmPassword", "Enter");
+  await page.locator('#currentPassword[aria-invalid="true"]:focus').waitFor();
+  assert.equal(await page.locator('#newPassword[aria-invalid="true"]').count(), 0);
+  await page.fill("#currentPassword", initial);
   const passwordRequests = [];
   page.on("request", (request) => {
     if (request.url() === origin + "/v1/password") passwordRequests.push(request.method());
@@ -130,7 +150,7 @@ async function firstChange(browser, initial) {
   assert.equal(await page.inputValue("#loginName"), developer.name);
   assert.ok(!(await page.inputValue("#loginPassword")));
   assert.equal(new URL(page.url()).hash, `#/configs/${ns}`);
-  await send("GET", "/v1/spaces", restricted.token, undefined, 401);
+  await send("GET", "/v1/spaces", restrictedApi, undefined, 401);
   await send("POST", "/v1/login", null, old, 401);
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page, developer);
@@ -144,7 +164,9 @@ async function firstChange(browser, initial) {
   return page;
 }
 async function changeOwnPassword(page, reviewer) {
+  const previousApi = await session(reviewer);
   const original = await fromUI(page, "POST", "/v1/login", () => signIn(page, reviewer));
+  assert.ok(original.sessionId && !original.token);
   await page.locator("[data-view=account]:visible").first().click();
   await page.click("#changePassword");
   const replacement = password();
@@ -153,12 +175,16 @@ async function changeOwnPassword(page, reviewer) {
   await page.fill("#confirmPassword", replacement);
   await fromUI(page, "POST", "/v1/password", () => submit(page), 204);
   await page.locator("#loginPassword").waitFor();
-  await send("GET", "/v1/spaces", original.token, undefined, 401);
+  await send("GET", "/v1/spaces", previousApi, undefined, 401);
   await send("POST", "/v1/login", null, reviewer, 401);
   const updated = { name: reviewer.name, password: replacement };
   const signedIn = await fromUI(page, "POST", "/v1/login", () => signIn(page, updated));
-  assert.equal(signedIn.mustChange, false);
-  return signedIn.token;
+  assert.ok(!signedIn.mustChange && !signedIn.token && signedIn.sessionId !== original.sessionId);
+  // A page bound to the old session cannot act on the newly installed cookie.
+  assert.equal(await page.evaluate(async (id) => (await fetch('/v1/logout', {
+    method: 'POST', headers: { 'X-Vela-Console': id },
+  })).status, original.sessionId), 401);
+  return session(updated);
 }
 async function bindReviewer(page, admin, reviewerToken) {
   const url = sensitive("https://open.feishu.cn/open-apis/bot/v2/hook/" + randomUUID());
@@ -324,8 +350,14 @@ async function run() {
     assert.deepEqual(await send("GET", bindings, admin), []);
     await fromUI(approver, "POST", "/v1/logout", () => approver.click("#logout"), 204);
     await approver.locator("#loginName").waitFor();
-    await send("GET", "/v1/spaces", reviewerToken, undefined, 401);
+    await approver.reload();
+    await approver.locator("#loginName").waitFor();
+    await send("GET", "/v1/spaces", reviewerToken);
+    await send("POST", "/v1/logout", reviewerToken, {}, 204);
     await manage(management, devToken);
+    await creator.reload();
+    await creator.locator("#loginPassword").waitFor();
+    assert.equal(await creator.locator(".workbench").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

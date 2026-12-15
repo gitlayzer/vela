@@ -15,6 +15,7 @@ export function Login({
   onSubmit,
   name,
   changing,
+  askCurrent,
   changed,
   logout,
 }: {
@@ -24,6 +25,7 @@ export function Login({
   onSubmit: FormEventHandler<HTMLFormElement>
   name: string
   changing: boolean
+  askCurrent: boolean
   changed: boolean
   logout: () => void
 }) {
@@ -32,9 +34,9 @@ export function Login({
   }, [changing])
   useEffect(() => {
     if (busy) return
-    const id = issue?.field || (changing ? 'newPassword' : name ? 'loginPassword' : 'loginName')
+    const id = issue?.field || (askCurrent ? 'currentPassword' : changing ? 'newPassword' : name ? 'loginPassword' : 'loginName')
     if (issue || !document.querySelector('#authentication input:focus')) document.getElementById(id)?.focus()
-  }, [issue, busy, changing, name])
+  }, [issue, busy, changing, askCurrent, name])
   const errorFor = (field: string) => (issue?.field === field ? 'loginError' : undefined)
   return (
     <main className="grid min-h-dvh bg-background max-[879px]:grid-rows-[minmax(145px,30svh)_1fr] min-[880px]:grid-cols-[65%_35%]">
@@ -87,6 +89,7 @@ export function Login({
             )}
             {changing ? (
               <>
+                {askCurrent && <PasswordField id="currentPassword" busy={busy} errorId={errorFor('currentPassword')} />}
                 <div className="space-y-2">
                   <PasswordField id="newPassword" busy={busy} errorId={errorFor('newPassword')} />
                   <p className="help" id="passwordHelp">
@@ -140,7 +143,7 @@ export function Login({
           ) : (
             <p className="mt-6 flex items-start gap-2 text-[13px] leading-relaxed text-muted-foreground">
               <LockKeyhole className="mt-0.5 size-4 shrink-0" />
-              刷新网页或新开标签页需重新登录。
+              会话有效期内可刷新或新开标签页，使用后请退出登录。
             </p>
           )}
         </form>

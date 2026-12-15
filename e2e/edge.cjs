@@ -110,11 +110,12 @@ async function test() {
     assert.equal(await api(`/v1/configs/${ns}/${"B".repeat(128)}/${name}`), longText);
     assert.deepEqual(await p.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
     await p.reload();
-    await p.locator("#loginPassword").waitFor();
-    assert.equal(await p.locator("#loginPassword").inputValue(), "");
+    await p.locator("#list .row").first().waitFor();
+    assert.equal(new URL(p.url()).hash, `#/configs/${ns}`);
+    assert.equal(await p.locator("#loginPassword").count(), 0);
     assert.deepEqual(errors, []);
     console.log(
-      "PASS 320px long identifiers, full 4101-line diff fallback and body, preview limit and reload logout",
+      "PASS 320px long identifiers, full 4101-line diff fallback and body, preview limit and authenticated reload",
     );
   } finally {
     await browser.close();

@@ -170,7 +170,8 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseHash()
-	result, err := a.store.signIn(r.Context(), in.Name, in.Password)
+	browser := consoleSession(r)
+	result, err := a.store.issueSession(r.Context(), in.Name, in.Password, true, browser)
 	if errors.Is(err, badCredentials) {
 		fail(w, 401, badCredentials.Error())
 		return
@@ -179,15 +180,20 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 		report(w, err)
 		return
 	}
+	if browser.prefix != "" {
+		browser.login(w, r, in.Name, result)
+		return
+	}
 	respond(w, 200, result)
 }
-func (s *Store) signIn(ctx context.Context, name, password string) (loginResponse, error) {
-	return s.signInFor(ctx, name, password, true)
+
+func (s *Store) signInFor(ctx context.Context, name, password string, interactive bool) (loginResponse, error) {
+	return s.issueSession(ctx, name, password, interactive, browserSession{})
 }
 
 // SDK logins cannot complete the interactive password rotation. Reject them
 // before creating a session or evicting a valid interactive login.
-func (s *Store) signInFor(ctx context.Context, name, password string, interactive bool) (loginResponse, error) {
+func (s *Store) issueSession(ctx context.Context, name, password string, interactive bool, browser browserSession) (loginResponse, error) {
 	var out loginResponse
 	var encoded string
 	var version int64
@@ -228,8 +234,21 @@ func (s *Store) signInFor(ctx context.Context, name, password string, interactiv
 		}
 		var secret [32]byte
 		rand.Read(secret[:])
-		out.Token = sessionPrefix + base64.RawURLEncoding.EncodeToString(secret[:])
-		return tx.QueryRow(ctx, `INSERT INTO vela.sessions(hash,name,version,expires_at) VALUES($1,$2,$3,clock_timestamp()+$4*interval '1 second') RETURNING expires_at`, digest(out.Token), name, version, ttl).Scan(&out.ExpiresAt)
+		out.Token = base64.RawURLEncoding.EncodeToString(secret[:])
+		var hash string
+		if browser.prefix == "" {
+			out.Token = sessionPrefix + out.Token
+			hash = digest(out.Token)
+		} else {
+			// Browser credentials are not Bearers, even with a vs1_ prefix added.
+			hash = browser.sessionHash(out.Token)
+			if browser.hash != "" {
+				if _, err := tx.Exec(ctx, `DELETE FROM vela.sessions WHERE hash=$1`, browser.hash); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.QueryRow(ctx, `INSERT INTO vela.sessions(hash,name,version,expires_at) VALUES($1,$2,$3,clock_timestamp()+$4*interval '1 second') RETURNING expires_at`, hash, name, version, ttl).Scan(&out.ExpiresAt)
 	})
 	if err != nil {
 		return loginResponse{}, err
@@ -251,6 +270,7 @@ func (a *api) logout(w http.ResponseWriter, r *http.Request) {
 		report(w, err)
 		return
 	}
+	consoleSession(r).clear(w)
 	w.WriteHeader(204)
 }
 func (a *api) password(w http.ResponseWriter, r *http.Request) {
@@ -297,5 +317,6 @@ func (a *api) password(w http.ResponseWriter, r *http.Request) {
 		report(w, e)
 		return
 	}
+	consoleSession(r).clear(w)
 	w.WriteHeader(204)
 }

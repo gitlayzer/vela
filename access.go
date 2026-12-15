@@ -167,11 +167,13 @@ func (a *api) authenticate(w http.ResponseWriter, r *http.Request) (*http.Reques
 	var key tokenKey
 	var expires *time.Time
 	auth := r.Header.Get("Authorization")
+	hash := consoleSession(r).hash
+	if hash == "" && len(r.Header.Values("Authorization")) == 1 && strings.HasPrefix(auth, "Bearer "+sessionPrefix) && len(auth) == len("Bearer "+sessionPrefix)+base64.RawURLEncoding.EncodedLen(32) {
+		hash = digest(auth[7:])
+	}
 	switch {
-	case len(r.Header.Values("Authorization")) != 1:
-		// Missing or ambiguous credentials.
-	case strings.HasPrefix(auth, "Bearer "+sessionPrefix) && len(auth) == len("Bearer "+sessionPrefix)+base64.RawURLEncoding.EncodedLen(32):
-		v, err := a.store.session(r.Context(), a.store.pool, digest(auth[7:]))
+	case hash != "":
+		v, err := a.store.session(r.Context(), a.store.pool, hash)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			report(w, offline)
 			return nil, false
@@ -184,6 +186,8 @@ func (a *api) authenticate(w http.ResponseWriter, r *http.Request) (*http.Reques
 			p = v.Principal
 			r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, v))
 		}
+	case len(r.Header.Values("Authorization")) != 1:
+		// Missing or ambiguous credentials.
 	case equalToken(auth, a.opts.reader):
 		p = Principal{"reader", "app", []string{"*"}}
 	case strings.HasPrefix(auth, "Bearer "+tokenPrefix) && len(auth) == len("Bearer "+tokenPrefix)+base64.RawURLEncoding.EncodedLen(tokenBytes):

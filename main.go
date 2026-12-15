@@ -118,6 +118,7 @@ func run() error {
 	var o options
 	flag.Int64Var(&o.maxStreams, "max-streams", 10000, "maximum concurrent SSE streams and separate Nacos stream limit")
 	flag.Parse()
+	o.behindTLSProxy = *proxy
 	actions := 0
 	for _, v := range []bool{*check, *migrateOnly, *restore != "", *legacy != ""} {
 		if v {

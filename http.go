@@ -27,9 +27,10 @@ import (
 var console embed.FS
 
 type options struct {
-	nacos      *nacosGateway
-	reader     string
-	maxStreams int64
+	behindTLSProxy bool
+	nacos          *nacosGateway
+	reader         string
+	maxStreams     int64
 }
 type api struct {
 	store                                       *Store
@@ -87,6 +88,13 @@ func handler(s *Store, o options) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-store")
 		if strings.HasPrefix(r.URL.Path, "/v1/") {
+			if len(r.Header.Values(consoleHeader)) != 0 {
+				var ok bool
+				r, ok = a.consoleRequest(w, r)
+				if !ok {
+					return
+				}
+			}
 			if r.Method == "POST" && r.URL.Path == "/v1/login" && r.URL.RawPath == "" {
 				if !s.ready() {
 					report(w, offline)

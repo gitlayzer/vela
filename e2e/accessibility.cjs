@@ -139,7 +139,8 @@ async function run() {
       name: ns, role: "editor", spaces: [ns],
     }, 201);
     try {
-      await p.goto(origin);
+      await escape();
+      await p.click("#logout");
       await signIn(p, { name: ns, password: temporaryPassword });
       await scan("first password change", "#newPassword");
     } finally {

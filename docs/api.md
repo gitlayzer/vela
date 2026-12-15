@@ -2,7 +2,13 @@
 
 本页描述原生 HTTP 入口。[Nacos 配置协议](nacos.md) 使用独立端口和票据。
 
-除 `POST /v1/login`、静态页和健康检查外，所有调用都带 `Authorization: Bearer <token>`。有请求体时发送 UTF-8 `application/json` 对象。未知字段、多个对象和空请求不被接受。下文以 `K` 表示 `/v1/configs/{namespace}/{group}/{dataId}`。三个标识区分大小写，分别匹配 `^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`。路径不要转义有效字符。组随配置出现。所有时间为 RFC 3339。
+普通 API 客户端除 `POST /v1/login`、静态页和健康检查外，所有调用都带 `Authorization: Bearer <token>`。有请求体时发送 UTF-8 `application/json` 对象。未知字段、多个对象和空请求不被接受。下文以 `K` 表示 `/v1/configs/{namespace}/{group}/{dataId}`。三个标识区分大小写，分别匹配 `^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`。路径不要转义有效字符。组随配置出现。所有时间为 RFC 3339。
+
+## 控制台浏览器会话
+
+内置控制台使用独立的同源模式，不与 `Authorization` 混用。`POST /v1/login` 额外带 `X-Vela-Console: 1` 时只返回 `{name,sessionId,mustChange,expiresAt}`，凭据由浏览器保存在仅当前主机的 `HttpOnly; SameSite=Strict; Path=/v1/` Cookie 中。`GET /v1/session` 同样带 `X-Vela-Console: 1`，只读取当前会话元数据；无有效会话返回 204，服务暂不可用时返回 503。此接口不延长会话，不创建新会话。
+
+其余控制台请求带 `X-Vela-Console: <sessionId>` 和匹配的 Cookie。`sessionId` 是公开绑定标识，不能单独认证。旧标签页绑定不匹配返回 401。首次改密限制、权限变更、注销和到期规则与普通用户会话一致。不要在应用或 SDK 中使用控制台 Cookie。
 
 ## 用户与审批通知
 

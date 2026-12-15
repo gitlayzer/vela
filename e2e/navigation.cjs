@@ -66,7 +66,7 @@ async function run() {
     await p.locator("#loginPassword").waitFor();
     assert.equal(await p.title(), "Vela 星帆 - 登录");
     assert.equal(await p.getAttribute("#loginPassword", "type"), "password");
-    await p.getByText("刷新网页或新开标签页需重新登录。", { exact: true }).waitFor();
+    await p.getByText("会话有效期内可刷新或新开标签页", { exact: false }).waitFor();
     for (const [width, height] of [
       [320, 680],
       [390, 844],
@@ -203,16 +203,17 @@ async function run() {
     await page("configs", "配置列表", "/" + ns);
     const anotherTab = await p.context().newPage();
     await anotherTab.goto(p.url());
-    await anotherTab.locator("#loginPassword").waitFor();
-    assert.equal(await anotherTab.locator(".workbench").count(), 0);
-    await anotherTab.close();
+    await anotherTab.locator('[data-page="configs"] h1').waitFor();
+    assert.equal(new URL(anotherTab.url()).hash, `#/configs/${ns}`);
+    const [resumed] = await Promise.all([
+      p.waitForResponse((r) => r.url() === url + "/v1/session"),
+      p.reload(),
+    ]);
+    assert.equal(resumed.status(), 200);
+    const grant = await resumed.json();
+    assert.ok(grant.sessionId && !grant.token && !grant.mustChange);
     await page("configs", "配置列表", "/" + ns);
-    console.log("PASS account in security group, content-only sail, data refresh retains login, new tab requires login");
-    await p.reload();
-    await p.locator("#loginPassword").waitFor();
-    assert.equal(await p.inputValue("#loginPassword"), "");
-    await login();
-    await page("configs", "配置列表", "/" + ns);
+    console.log("PASS data refresh, new tab and F5 retain the active session and namespace");
     assert.deepEqual(await p.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [
       0,
       0,
@@ -221,10 +222,87 @@ async function run() {
     await p.click("#logout");
     await p.locator("#loginPassword").waitFor();
     assert.equal(new URL(p.url()).hash, "");
+    await anotherTab.locator("#loginPassword").waitFor();
+    await anotherTab.reload();
+    await anotherTab.locator("#loginPassword").waitFor();
+    await anotherTab.close();
     assert.deepEqual(errors, []);
-    console.log(
-      "PASS mobile and desktop navigation at 320, 390, 768, 1024, reload authentication and no credential persistence",
-    );
+    console.log("PASS logout updates both tabs, survives reload and leaves no script-readable credential");
+
+    const recovery = await context.newPage();
+    await recovery.goto(url + `/#/configs/${ns}`);
+    await signIn(recovery);
+    await recovery.locator("#refresh").waitFor();
+    for (const endpoint of ["session", "spaces"]) {
+      await recovery.route(`**/v1/${endpoint}`, (r) => r.fulfill({ status: 503 }), { times: 1 });
+      await recovery.reload();
+      await recovery.getByRole("button", { name: "重试", exact: true }).waitFor();
+      assert.equal(await recovery.locator("#loginPassword,.workbench").count(), 0);
+      await recovery.getByRole("button", { name: "重试", exact: true }).click();
+      await recovery.locator("#refresh").waitFor();
+      assert.equal(new URL(recovery.url()).hash, `#/configs/${ns}`);
+    }
+    async function interruptedLogout(tab, disableOnReload) {
+      await tab.route("**/v1/logout", (route) => route.abort(), { times: 1 });
+      await tab.click("#logout");
+      await tab.getByText("未能确认服务端已退出", { exact: false }).waitFor();
+      if (disableOnReload) await tab.addInitScript(disableOnReload);
+      const requests = [];
+      function record(request) {
+        const path = new URL(request.url()).pathname;
+        if (path.startsWith("/v1/")) requests.push(path);
+      }
+      tab.on("request", record);
+      await tab.reload();
+      await tab.locator("#loginPassword").waitFor();
+      tab.off("request", record);
+      assert.deepEqual(requests, ["/v1/session", "/v1/logout"]);
+      assert.equal(await tab.locator(".workbench").count(), 0);
+      assert.ok(await tab.evaluate(() => !document.cookie.includes("vela-logout-")));
+      await tab.reload();
+      await tab.locator("#loginPassword").waitFor();
+    }
+    const readBlocked = await context.newPage();
+    await readBlocked.goto(recovery.url());
+    await readBlocked.locator("#refresh").waitFor();
+    await interruptedLogout(readBlocked, () => {
+      Storage.prototype.getItem = () => { throw new DOMException("Blocked", "SecurityError"); };
+    });
+    await readBlocked.close();
+    await signIn(recovery);
+    await recovery.locator("#refresh").waitFor();
+    await interruptedLogout(recovery, () => {
+      Object.defineProperty(window, "localStorage", { get() { throw new DOMException("Disabled", "SecurityError"); } });
+    });
+    await signIn(recovery);
+    await recovery.locator("#refresh").waitFor();
+    await recovery.reload();
+    await recovery.locator("#refresh").waitFor();
+    await interruptedLogout(recovery);
+    console.log("PASS retry failed restores and interrupted logout with storage blocked before or after reload");
+
+    // Hold a successful logout response until another tab has installed a new cookie.
+    await signIn(recovery);
+    await recovery.locator("#refresh").waitFor();
+    let release, revoked;
+    const delayed = new Promise((resolve) => { release = resolve; });
+    const processed = new Promise((resolve) => { revoked = resolve; });
+    await recovery.route("**/v1/logout", async (route) => {
+      const response = await route.fetch();
+      revoked(response.status());
+      await delayed;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await recovery.click("#logout");
+    assert.equal(await processed, 204);
+    await login();
+    release();
+    await recovery.locator("#loginPassword").waitFor();
+    await p.reload();
+    await p.locator("#refresh").waitFor();
+    await p.click("#logout");
+    await p.locator("#loginPassword").waitFor();
+    console.log("PASS delayed logout cannot clear a newer browser session");
   } finally {
     await browser.close();
   }

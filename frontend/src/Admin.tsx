@@ -618,7 +618,7 @@ export function Transfer() {
       onSubmit={enabled ? upload : undefined}
     >
       <h3>导出当前配置</h3>
-      <p className="help">导出当前空间的全部生效配置，不含历史和灰度版本。JSON 文件为明文，请妥善保管。</p>
+      <p className="help">仅导出当前空间的非敏感生效配置，不含敏感项、历史和灰度版本。JSON 文件为明文，请妥善保管。</p>
       <DownloadButton id="exportJson" url={`/v1/export?namespace=${ns}`} name={`vela-${ns}.json`}>
         导出 JSON
       </DownloadButton>

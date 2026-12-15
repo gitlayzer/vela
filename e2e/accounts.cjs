@@ -156,7 +156,7 @@ async function firstChange(browser, initial) {
   await signIn(page, developer);
   await page.locator("#create").waitFor();
   const security = page.getByRole("group", { name: "管理与安全", exact: true });
-  assert.deepEqual(await security.locator("[data-view]").allTextContents(), ["个人设置"]);
+  assert.deepEqual(await security.locator("[data-view]").allTextContents(), ["账号安全", "个人设置"]);
   assert.equal(await page.locator("#rail :is([data-view=spaces],[data-view=users],[data-view=tokens],[data-view=ops])").count(), 0);
   assert.equal(new URL(page.url()).hash, `#/configs/${ns}`);
   await noStorage(page);

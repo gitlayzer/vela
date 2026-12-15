@@ -84,6 +84,12 @@ export function Editor({ meta, clone, gray }: EditorProps) {
         {source.error ? <Failure error={source.error} retry={source.refetch} /> : <Loading />}
       </Modal>
     )
+  if (clone && source.data?.sensitive)
+    return (
+      <Modal title={title} description={keyOf(source.data)}>
+        <InfoNote>敏感配置不能克隆。</InfoNote>
+      </Modal>
+    )
   return <Draft title={title} snapshot={source.data} clone={clone} gray={gray} />
 }
 
@@ -178,6 +184,7 @@ function Draft({
       throw new Error(`请检查 Data ID 和分组。${idHelp}`)
     if (clone && snapshot && keyOf(key) === keyOf(snapshot))
       throw new Error('克隆时请更换空间、分组或 Data ID。')
+    if (source?.sensitive && !content) throw new Error('请填写完整的新内容，敏感配置不自动填充原文。')
     if (size > 1048576) throw new Error('单条配置不能超过 1 MiB。')
     const change = { content, format, note: fields.note.trim(), expectedVersion: base?.version ?? 0 }
     if (isGray && base) {
@@ -310,6 +317,7 @@ function Draft({
           </Field>
         </div>
       )}
+      {source?.sensitive && <InfoNote>敏感配置不会填充旧正文。请输入完整新内容，发布后将替换原文。</InfoNote>}
       <div className="draft">
         <div className="lineup mb-2">
           <Label className="font-medium" htmlFor="content">
@@ -320,6 +328,7 @@ function Draft({
             size="sm"
             type="button"
             id="toggleDiff"
+            disabled={!!source?.sensitive}
             aria-pressed={preview}
             onClick={() => setPreview(!preview)}
           >
@@ -409,10 +418,14 @@ function Conflict({ base, text, accept }: { base: Meta; text: string; accept: (l
     )
   if (status.error || latest.error)
     return (
-      <Failure error={(status.error || latest.error)!} retry={status.error ? status.refetch : latest.refetch} />
+      <Failure
+        error={(status.error || latest.error)!}
+        retry={status.error ? status.refetch : latest.refetch}
+      />
     )
   if (status.data && (!current || current.deleted))
     return <InfoNote>配置已删除。请复制草稿，恢复配置后再编辑。</InfoNote>
+  if (latest.data?.sensitive) return <InfoNote>此键为敏感配置，请关闭编辑器并重新查看当前版本。</InfoNote>
   const snapshot = latest.data
   return snapshot ? (
     <div className="space-y-3">
@@ -469,12 +482,16 @@ export function Compare({ meta, target }: { meta: Meta; target: number }) {
               {old.data.author}　{date(old.data.updated)}
             </span>
           </p>
-          <Diff
-            before={now.data.content}
-            after={old.data.content}
-            from={`当前 v${meta.version} (${meta.format})`}
-            to={`目标 v${target} (${old.data.format})`}
-          />
+          {now.data.sensitive || old.data.sensitive ? (
+            <InfoNote>敏感配置不显示差异。请在历史版本中验证后查看正文，再决定是否回滚。</InfoNote>
+          ) : (
+            <Diff
+              before={now.data.content}
+              after={old.data.content}
+              from={`当前 v${meta.version} (${meta.format})`}
+              to={`目标 v${target} (${old.data.format})`}
+            />
+          )}
           {canEdit && (
             <>
               <InfoNote>

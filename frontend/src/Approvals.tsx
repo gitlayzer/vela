@@ -14,6 +14,7 @@ import { Choice } from '@/components/choice'
 import { Separator } from '@/components/ui/separator'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { useConsole, usePages, useRecord } from '@/console'
+import { SensitiveContent } from '@/Sensitive'
 import { actions, date, keyOf, revision, statuses, type Proposal, type Snapshot } from '@/lib/model'
 
 function StatusBadge({ status }: Pick<Proposal, 'status'>) {
@@ -229,12 +230,34 @@ function Review({ id }: { id: string }) {
         <Separator />
         <CardContent className="min-w-0 space-y-3 px-4 sm:px-6">
           <h2 className="text-base font-semibold">版本对比</h2>
-          <Diff
-            before={base.data?.content ?? ''}
-            after={target.data?.content ?? req.content ?? ''}
-            from={base.data ? `基准 v${req.expectedVersion}（${base.data.format}）` : '新建前'}
-            to={deletion ? '删除后' : `申请内容${format ? `（${format}）` : ''}`}
-          />
+          {p.sensitive || base.data?.sensitive || target.data?.sensitive ? (
+            <>
+              {!!req.expectedVersion && !base.data?.deleted && (
+                <SensitiveContent
+                  item={p}
+                  target={{ version: req.expectedVersion }}
+                  label={`基准 v${req.expectedVersion}`}
+                />
+              )}
+              {!!req.targetVersion && (
+                <SensitiveContent
+                  item={p}
+                  target={{ version: req.targetVersion }}
+                  label={`目标 v${req.targetVersion}`}
+                />
+              )}
+              {p.operation === 'publish' && (
+                <SensitiveContent item={p} target={{ proposalId: p.id }} label="申请内容" />
+              )}
+            </>
+          ) : (
+            <Diff
+              before={base.data?.content ?? ''}
+              after={target.data?.content ?? req.content ?? ''}
+              from={base.data ? `基准 v${req.expectedVersion}（${base.data.format}）` : '新建前'}
+              to={deletion ? '删除后' : `申请内容${format ? `（${format}）` : ''}`}
+            />
+          )}
         </CardContent>
         <Separator />
         <CardFooter className="min-w-0 flex-col items-stretch gap-3 px-4 sm:px-6">

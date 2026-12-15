@@ -54,7 +54,13 @@ func (a *api) accountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/approvers", a.approvers)
 }
 func validAccount(p Principal) bool {
-	return accountName.MatchString(p.Name) && p.Name != "system" && p.Role != "app" && len(p.Spaces) <= 512 && p.validGrant()
+	if !accountName.MatchString(p.Name) || p.Name == "system" || p.Name == "admin" || p.Name == "root" || p.Name == "reader" || p.Name == "demo" {
+		return false
+	}
+	if p.Role == "auditor" {
+		return len(p.Spaces) == 0
+	}
+	return p.Role != "app" && len(p.Spaces) <= 512 && p.validGrant()
 }
 func (a *api) users(w http.ResponseWriter, r *http.Request) {
 	if principal(r).Role != "admin" {
@@ -110,6 +116,9 @@ func (a *api) users(w http.ResponseWriter, r *http.Request) {
 		if !validAccount(acct.Principal) {
 			fail(w, 400, "请检查用户名、角色和授权空间，不能使用系统保留名")
 			return
+		}
+		if acct.Spaces == nil {
+			acct.Spaces = []string{}
 		}
 		slices.Sort(acct.Spaces)
 		acct.Spaces = slices.Compact(acct.Spaces)

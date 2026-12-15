@@ -45,10 +45,10 @@ func principal(r *http.Request) Principal {
 
 func (p Principal) CanPublish() bool { return p.Role == "admin" || p.Role == "publisher" }
 func (p Principal) CanEdit() bool    { return p.CanPublish() || p.Role == "editor" }
-func (p Principal) web() bool        { return p.CanEdit() || p.Role == "viewer" }
+func (p Principal) web() bool        { return p.CanEdit() || p.Role == "viewer" || p.Role == "auditor" }
 
 func (p Principal) Allows(ns string) bool {
-	if !client.ValidName(ns) {
+	if p.Role == "auditor" || !client.ValidName(ns) {
 		return false
 	}
 	// Only the environment reader gets the wildcard. Stored scopes are literal IDs.
@@ -85,6 +85,14 @@ func (p Principal) permits(method string, u *url.URL) bool {
 		return false
 	}
 	switch path {
+	case "security/logins", "security/devices":
+		return p.web() && get && (q.Get("scope") != "all" || admin || path == "security/logins" && p.Role == "auditor")
+	case "security/revoke":
+		return p.web() && method == "POST"
+	case "security/channel":
+		return admin && method == "POST"
+	case "security/audit":
+		return get && (admin || p.Role == "auditor")
 	case "password", "logout":
 		return p.web() && method == "POST"
 	case "users":
@@ -108,7 +116,7 @@ func (p Principal) permits(method string, u *url.URL) bool {
 	}
 	switch parts[0] {
 	case "users":
-		if !accountName.MatchString(parts[1]) || !p.web() {
+		if !accountName.MatchString(parts[1]) || !p.web() || p.Role == "auditor" {
 			return false
 		}
 		if len(parts) >= 3 && parts[2] == "channels" {
@@ -147,6 +155,10 @@ func (p Principal) permits(method string, u *url.URL) bool {
 				return get
 			case "history":
 				return get && p.web()
+			case "sensitivity":
+				return admin && method == "POST"
+			case "reveal":
+				return p.CanPublish() && method == "POST"
 			case "proposals":
 				return method == "POST" && p.CanEdit()
 			case "rollback", "promote":
@@ -183,6 +195,7 @@ func (a *api) authenticate(w http.ResponseWriter, r *http.Request) (*http.Reques
 				fail(w, 403, "首次登录请先修改密码")
 				return nil, false
 			}
+			a.store.touchSession(r.Context(), v)
 			p = v.Principal
 			r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, v))
 		}

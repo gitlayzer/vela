@@ -7,6 +7,7 @@ import {
   Package,
   RefreshCw,
   ShieldUser,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   UserRound,
@@ -41,6 +42,7 @@ const icons = {
   spaces: Package,
   users: UsersRound,
   account: UserRoundCog,
+  security: ShieldCheck,
   tokens: ShieldUser,
   ops: SlidersHorizontal,
   guide: BookOpen,
@@ -54,7 +56,8 @@ const ids: Partial<Record<View, string>> = {
 }
 
 export function Navigation() {
-  const { admin, view, navigate } = useConsole()
+  const { admin, view, navigate, catalog } = useConsole()
+  const auditOnly = catalog.principal.role === 'auditor'
   const { setOpenMobile, open, isMobile } = useSidebar()
   function item(key: View) {
     const Icon = icons[key]
@@ -85,15 +88,17 @@ export function Navigation() {
           <span className="text-[13px] font-medium text-muted-foreground">配置中心</span>
         </SidebarHeader>
         <SidebarContent className="gap-2 px-2 pt-2">
-          <SidebarGroup>
-            <SidebarGroupLabel className="mb-1 px-3 text-muted-foreground">配置管理</SidebarGroupLabel>
-            <SidebarMenu className="gap-1">
-              {item('configs')}
-              {item('audit')}
-              {item('approvals')}
-              {item('trash')}
-            </SidebarMenu>
-          </SidebarGroup>
+          {!auditOnly && (
+            <SidebarGroup>
+              <SidebarGroupLabel className="mb-1 px-3 text-muted-foreground">配置管理</SidebarGroupLabel>
+              <SidebarMenu className="gap-1">
+                {item('configs')}
+                {item('audit')}
+                {item('approvals')}
+                {item('trash')}
+              </SidebarMenu>
+            </SidebarGroup>
+          )}
           <SidebarGroup role="group" aria-labelledby="securityGroup">
             <SidebarGroupLabel id="securityGroup" className="mb-1 px-3 text-muted-foreground">
               管理与安全
@@ -107,13 +112,16 @@ export function Navigation() {
                   {item('ops')}
                 </>
               )}
+              {item('security')}
               {item('account')}
             </SidebarMenu>
           </SidebarGroup>
         </SidebarContent>
-        <SidebarFooter className="shrink-0 border-t px-4 py-3">
-          <SidebarMenu>{item('guide')}</SidebarMenu>
-        </SidebarFooter>
+        {!auditOnly && (
+          <SidebarFooter className="shrink-0 border-t px-4 py-3">
+            <SidebarMenu>{item('guide')}</SidebarMenu>
+          </SidebarFooter>
+        )}
       </nav>
     </Sidebar>
   )
@@ -145,7 +153,7 @@ export function WorkspaceHeader({
       {globalView(view) ? (
         <span className="flex items-center gap-2 truncate text-[13px] text-muted-foreground">
           <SlidersHorizontal className="size-4" />
-          {view === 'account' ? '个人设置' : '全局管理'}
+          {view === 'account' || view === 'security' ? views[view] : '全局管理'}
         </span>
       ) : (
         <NamespacePicker key={view} />

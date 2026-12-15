@@ -54,6 +54,7 @@ func handler(s *Store, o options) http.Handler {
 	mux.HandleFunc("POST /v1/import", a.transfer)
 	a.tokenRoutes(mux)
 	a.accountRoutes(mux)
+	a.securityRoutes(mux)
 	a.notificationRoutes(mux)
 	mux.HandleFunc("GET /v1/watch", a.watchMany)
 	mux.HandleFunc("GET /v1/spaces/history", a.spaceLog)
@@ -67,6 +68,8 @@ func handler(s *Store, o options) http.Handler {
 	mux.HandleFunc("GET /v1/metrics", a.metrics)
 	const path = "/v1/configs/{namespace}/{group}/{id}"
 	mux.HandleFunc("GET "+path, a.read)
+	mux.HandleFunc("POST "+path+"/sensitivity", a.sensitivity)
+	mux.HandleFunc("POST "+path+"/reveal", a.reveal)
 	mux.HandleFunc("GET "+path+"/gray", a.grayConfig)
 	mux.HandleFunc("PUT "+path+"/gray", a.grayConfig)
 	mux.HandleFunc("DELETE "+path+"/gray", a.grayConfig)
@@ -230,7 +233,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	limit := int64(6*client.MaxContent + 4096)
-	if strings.HasPrefix(r.URL.Path, "/v1/users") || r.URL.Path == "/v1/password" || r.URL.Path == "/v1/login" {
+	if strings.HasPrefix(r.URL.Path, "/v1/security/") || strings.HasPrefix(r.URL.Path, "/v1/users") || r.URL.Path == "/v1/password" || r.URL.Path == "/v1/login" {
 		limit = 96 << 10
 	}
 	if r.URL.Path == "/v1/import" {
@@ -268,7 +271,12 @@ func (a *api) list(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "请指定命名空间")
 		return
 	}
-	rows := a.store.find(ns, q.Get("deleted") == "true", q.Get("q"), q.Get("group"), q.Get("content") == "true")
+	candidates := a.store.candidates(ns, q.Get("deleted") == "true", q.Get("group"))
+	policies, ok := a.policies(w, r, ns)
+	if !ok {
+		return
+	}
+	rows := filterConfigs(candidates, q.Get("q"), q.Get("content") == "true", policies)
 	if q.Has("limit") {
 		limit, e := strconv.Atoi(q.Get("limit"))
 		offset := 0
@@ -330,6 +338,15 @@ func (a *api) history(w http.ResponseWriter, r *http.Request) {
 		report(w, err)
 		return
 	}
+	policies, ok := a.policies(w, r, ns)
+	if !ok {
+		return
+	}
+	for i := range rows {
+		if policies[rows[i].Key] {
+			rows[i].mask()
+		}
+	}
 	respond(w, 200, rows)
 }
 func (a *api) revision(w http.ResponseWriter, r *http.Request) {
@@ -347,6 +364,14 @@ func (a *api) revision(w http.ResponseWriter, r *http.Request) {
 		report(w, err)
 		return
 	}
+	hidden, ok := a.protected(w, r, k)
+	if !ok {
+		return
+	}
+	if hidden {
+		snap.mask()
+		snap.Content = ""
+	}
 	respond(w, 200, snap)
 }
 func (a *api) read(w http.ResponseWriter, r *http.Request) {
@@ -359,6 +384,14 @@ func (a *api) read(w http.ResponseWriter, r *http.Request) {
 	var v uint64
 	if s != nil {
 		v = s.Version
+	}
+	hidden, ok := a.protected(w, r, k)
+	if !ok {
+		return
+	}
+	if hidden {
+		report(w, forbidden)
+		return
 	}
 	tag := s.tag()
 	h := w.Header()
@@ -402,7 +435,15 @@ func (a *api) change(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.commits.Add(1)
-	respond(w, 200, snap.Meta)
+	m := snap.Meta
+	hidden, ok := a.protected(w, r, k)
+	if !ok {
+		return
+	}
+	if hidden {
+		m.mask()
+	}
+	respond(w, 200, m)
 }
 func (a *api) busy(w http.ResponseWriter) {
 	a.rejected.Add(1)

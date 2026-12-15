@@ -1,3 +1,4 @@
+import { Protection } from '@/Sensitive'
 import { PageHeading, EmptyState } from '@/components/page'
 import { Kbd } from '@/components/ui/kbd'
 import { Card } from '@/components/ui/card'
@@ -141,6 +142,7 @@ export default function ListPage({ view, filters, setFilters }: ListProps) {
         actions={
           configs && (
             <>
+              <Protection />
               <Button variant="outline" id="transfer" onClick={() => open({ kind: 'transfer' })}>
                 <ArrowLeftRight />
                 {mayImport ? '导入 / 导出' : '导出配置'}
@@ -357,6 +359,7 @@ function ConfigTable({ rows, gray }: { rows: Meta[]; gray: Set<string> }) {
             >
               {m.dataId}
             </Button>
+            {m.sensitive && <span className="text-xs font-medium text-primary">敏感 · 正文已隐藏</span>}
             <span className="compact-group truncate">
               {m.group} · {m.format.toUpperCase()}
             </span>
@@ -433,7 +436,7 @@ function ConfigTable({ rows, gray }: { rows: Meta[]; gray: Set<string> }) {
         <RowActions
           meta={row.original}
           gray={gray.has(keyOf(row.original))}
-          editable={canEdit && view === 'configs'}
+          editable={canEdit && view === 'configs' && !row.original.sensitive}
         />
       ),
     },

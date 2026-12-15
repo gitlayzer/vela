@@ -117,6 +117,7 @@ func (g *nacosGateway) serveSDK(w http.ResponseWriter, r *http.Request) error {
 	if r.URL.RawPath != "" {
 		return nacosUnsupported
 	}
+	r = r.WithContext(withLoginOrigin(r, "Nacos"))
 	path := strings.TrimPrefix(r.URL.Path, "/nacos/")
 	if path != r.URL.Path {
 		path = "/" + path

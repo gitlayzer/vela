@@ -1,3 +1,4 @@
+import { Protection, SensitiveContent } from '@/Sensitive'
 import { InfoNote } from '@/components/info-note'
 import { Card, CardContent } from '@/components/ui/card'
 import { PageHeading } from '@/components/page'
@@ -45,12 +46,15 @@ export function Detail({ meta }: { meta: Meta }) {
             v{m.version}
           </Badge>
         </div>
+        {!audit && current && <Protection meta={current} />}
         {editable && (
           <div className="toolbar">
-            <Button variant="outline" data-do="clone" onClick={() => open({ kind: 'clone', meta: m })}>
-              <CopyPlus />
-              克隆
-            </Button>
+            {!m.sensitive && (
+              <Button variant="outline" data-do="clone" onClick={() => open({ kind: 'clone', meta: m })}>
+                <CopyPlus />
+                克隆
+              </Button>
+            )}
             {!gray && (
               <Button
                 variant="outline"
@@ -72,7 +76,7 @@ export function Detail({ meta }: { meta: Meta }) {
             ) : (
               <Button data-do="edit" onClick={() => open({ kind: 'edit', meta: m })}>
                 <PencilLine />
-                编辑配置
+                {m.sensitive ? '替换内容' : '编辑配置'}
               </Button>
             )}
           </div>
@@ -158,6 +162,8 @@ function Body({ meta: m, current }: { meta: Meta; current?: Meta | null }) {
   const { data, error, refetch } = useRecord<Snapshot>(revision(m, m.version))
   if (error) return <Failure error={error} retry={refetch} />
   if (!data) return <Loading />
+  if (data.sensitive || m.sensitive || current?.sensitive)
+    return <SensitiveContent item={m} label={`版本 v${m.version}`} target={{ version: m.version }} />
   return (
     <div className="space-y-4">
       <div className="lineup">
@@ -216,6 +222,9 @@ function Versions({ meta }: { meta: Meta }) {
               {v.author}　{date(v.updated)}　{v.format.toUpperCase()}
             </small>
           </div>
+          {v.sensitive && !v.deleted && (
+            <SensitiveContent item={v} target={{ version: v.version }} label={`历史 v${v.version}`} />
+          )}
           {meta.version === v.version ? (
             <Badge variant="outline">当前版本</Badge>
           ) : (
@@ -290,7 +299,9 @@ function GrayPanel({ meta, status }: { meta: Meta; status: Current }) {
               {gray.candidate.author}　{date(gray.candidate.updated)}
             </p>
           </InfoNote>
-          {base.error ? (
+          {gray.candidate.sensitive || base.data?.sensitive ? (
+            <SensitiveContent item={meta} target={{ grayRevision: gray.revision }} label="灰度版本" />
+          ) : base.error ? (
             <Failure error={base.error} retry={base.refetch} />
           ) : base.data ? (
             <Diff

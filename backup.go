@@ -22,7 +22,8 @@ import (
 // The encrypted format is versioned together with this exact list, in foreign
 // key order. No SQL, identifiers or options are ever taken from the input.
 const previousBackupMagic = "vela/postgres/1\n"
-const backupMagic = "vela/postgres/2\n"
+const schema2BackupMagic = "vela/postgres/2\n"
+const backupMagic = "vela/postgres/3\n"
 
 var previousBackupTables = []string{
 	"vela.control (singleton,schema_version,key_id,store_id,generation,audit_seq,proposal_seq,event_seq)",
@@ -37,12 +38,21 @@ var previousBackupTables = []string{
 	"vela.changes (generation,keys,grants_changed,committed_at)",
 }
 
-// Sessions, login failures and lockouts are transient and never restored.
-var backupTables = func() []string {
+// Active sessions, failure counters and lockouts are transient and never restored.
+var schema2BackupTables = func() []string {
 	tables := append([]string(nil), previousBackupTables...)
 	tables[5] = "vela.proposals (id,namespace,status,payload,assignee,author_name)"
 	tables = append([]string{"vela.users (name,role,spaces,password_hash,must_change,disabled,version,created_at)"}, tables...)
 	return append(tables, notificationBackupTables...)
+}()
+
+var backupTables = func() []string {
+	tables := append([]string(nil), schema2BackupTables...)
+	tables[len(tables)-2] = "vela.channels (id,owner,name,kind,created_at,fingerprint,payload,security_alerts)"
+	return append(tables,
+		"vela.login_history (id,account,occurred_at,source_ip,device,result)",
+		"vela.login_alerts (event_id,channel_id,source_store,status,attempts,ready_at)",
+		"vela.sensitive_keys (namespace,group_name,data_id)")
 }()
 
 var errInvalidBackup = errors.New("invalid or incomplete encrypted backup, or incorrect key")
@@ -186,7 +196,7 @@ func restoreBackup(ctx context.Context, pool *pgxpool.Pool, key []byte, r io.Rea
 	if err != nil {
 		return errInvalidBackup
 	}
-	if _, err = io.ReadFull(plain, magic[:]); err != nil || (string(magic[:]) != backupMagic && string(magic[:]) != previousBackupMagic) {
+	if _, err = io.ReadFull(plain, magic[:]); err != nil || (string(magic[:]) != backupMagic && string(magic[:]) != schema2BackupMagic && string(magic[:]) != previousBackupMagic) {
 		return errInvalidBackup
 	}
 	tx, err := pool.Begin(ctx)
@@ -212,9 +222,12 @@ func restoreBackup(ctx context.Context, pool *pgxpool.Pool, key []byte, r io.Rea
 		return errors.New("cannot prepare new namespaces table")
 	}
 	conn := tx.Conn().PgConn()
-	tables := backupTables
-	if string(magic[:]) == previousBackupMagic {
-		tables = previousBackupTables
+	tables, version := backupTables, schemaVersion
+	switch string(magic[:]) {
+	case previousBackupMagic:
+		tables, version = previousBackupTables, 1
+	case schema2BackupMagic:
+		tables, version = schema2BackupTables, 2
 	}
 	for _, table := range tables {
 		section := &backupSection{r: plain}
@@ -229,14 +242,17 @@ func restoreBackup(ctx context.Context, pool *pgxpool.Pool, key []byte, r io.Rea
 	if n, err := plain.Read(extra[:]); n != 0 || err != io.EOF {
 		return errInvalidBackup
 	}
-	if string(magic[:]) == previousBackupMagic {
-		tag, err := tx.Exec(ctx, `UPDATE vela.control SET schema_version=$1 WHERE singleton AND schema_version=1`, schemaVersion)
+	if version != schemaVersion {
+		tag, err := tx.Exec(ctx, `UPDATE vela.control SET schema_version=$1 WHERE singleton AND schema_version=$2`, schemaVersion, version)
 		if err != nil || tag.RowsAffected() != 1 {
 			return errInvalidBackup
 		}
 	}
 	if err = s.verifyTx(ctx, tx); err != nil {
 		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE vela.login_alerts SET status='cancelled' WHERE status IN ('pending','sending')`); err != nil {
+		return errInvalidBackup
 	}
 	tag, err := tx.Exec(ctx, "UPDATE vela.control SET store_id=$1 WHERE singleton", rand.Text())
 	if err != nil || tag.RowsAffected() != 1 {

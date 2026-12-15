@@ -2,7 +2,7 @@
 
 ## Compose
 
-[单文件部署](../compose.yaml) 适用于可信本机。使用 Docker Engine 28+（旧版的回环端口可能被同网段访问）及 Compose v2.23.1+。在同一目录运行 `docker compose up -d`，用 `docker compose ps -a` 检查：`setup`、`tools`、`migrate`、`grants` 成功退出属于正常现象，`postgres` 和 `vela` 应为 `healthy`。登录前在本机用 `docker compose logs setup vela` 核对自签名证书的 SHA-256 指纹并读取首次密码，**先改密，再删除或重建容器**。旧容器删除后无法补打初始密码。
+[单文件部署](../compose.yaml) 适用于可信本机。v0.0.2 远端镜像发布前，先按 [README](../README.md) 在源码目录构建与 YAML 同名的本地镜像，仅拉取 PostgreSQL 和工具镜像，使用 `docker compose up -d --pull never`；不要依赖尚未发布的 GHCR 标签。使用 Docker Engine 28+（旧版的回环端口可能被同网段访问）及 Compose v2.23.1+。在同一目录运行 `docker compose up -d`，用 `docker compose ps -a` 检查：`setup`、`tools`、`migrate`、`grants` 成功退出属于正常现象，`postgres` 和 `vela` 应为 `healthy`。登录前在本机用 `docker compose logs setup vela` 核对自签名证书的 SHA-256 指纹并读取首次密码，**先改密，再删除或重建容器**。旧容器删除后无法补打初始密码。
 
 - 只有 `https://127.0.0.1:8790` 发布到宿主机，TLS 在星帆终止；不要直接改绑公网地址。PostgreSQL 仅允许本地 `postgres` 系统用户通过套接字管理，以及持匹配证书的迁移和运行角色通过双向 TLS 连接。自动证书有效期 3650 天，数据库 CA 签发私钥只放在初始化容器的临时内存卷中。生产部署请按下文使用受信证书和受管密钥，提前安排证书更新。
 - `docker compose down` 保留命名卷。保持目录名或项目名一致，**勿用 `down -v`**。停机后对 `pgdata`（数据库及其身份）、`owner`、`runtime`（客户端及控制台证书与私钥）做一致的卷备份，另行加密保管 `data-key` 卷的 `data.key`。`tools` 仅含辅助程序。限制 Docker 权限，不要将卷内容打印到终端或提交到仓库。
@@ -24,15 +24,17 @@ Kubernetes `.svc` DNS 名一般只在对应集群或配有私网 DNS 的环境�
 
 通过密钥管理服务注入进程环境，不把值写进命令行、构建参数、仓库、URL 查询字符串、日志或截图。各密钥不得复用。若连接串曾在聊天或工单中出现，正式使用前轮换密码。禁止生产启用数据库绑定参数明文日志。数据库连接超时 5 秒，语句超时 60 秒。连接池默认上限 24，另有最多一个通知连接，滚动升级时纳入容量预算。
 
-## 使用已有 schema 2 的数据库
+## 从 schema 2 升级至 schema 3
 
 `v0.0.1` 是首次公开发布的版本，使用 schema 2。下文中的 1.x 和 2.x 为公开发布前的内部版本号，不是 GitHub 标签。应用版本、HTTP API 版本和数据库 schema 独立演进。
 
-保持 schema 2、运行账号和数据密钥。核验备份，在隔离库执行新版 `-check` 并验收原生接口。默认启动参数保持原有行为。需要 SDK 入口时按 [Nacos 配置接入](nacos.md) 在指定实例成对开启端口，从单个只读应用开始。确认客户端实际收到了变更，再分批切换。回退时先停用 SDK 流量并对账，保留已发布的历史记录。
+v0.0.2 使用 schema 3。先停写、备份并核验恢复能力，停掉旧实例。使用**原数据密钥**与迁移所有者执行新版 `-migrate`，在同一事务中补齐会话元数据、登录记录、锁定告警、安全审计员与敏感键策略。重新应用[运行权限](../deploy/runtime-grants.sql)，切回运行身份执行 `-check` 再引流。旧会话保持原到期时间，未知来源或设备不会编造数据。旧数据库的配置默认不带敏感标记，升级后按清单逐项确认；锁定告警需显式启用。Compose 保持项目名和全部持久卷不变，使用已发布的新版 YAML 启动，迁移和授权会按顺序执行。不要让旧程序接入升级后的库。
 
-## 从 2.0.x 升级到 schema 2
+新备份格式 3 包含安全历史、告警状态、渠道开关和敏感键，不包含有效会话、锁定计数或锁定期限。恢复仍接受旧版格式 1 和 2；新库换发身份，未完成的锁定告警转为已取消，不重放。默认启动参数保持原有行为。需要 SDK 入口时按 [Nacos 配置接入](nacos.md) 在指定实例成对开启端口，从单个只读应用开始。确认客户端实际收到了变更，再分批切换。回退时先停用 SDK 流量并对账，保留已发布的历史记录。
 
-这次身份和 schema 变更需要维护窗口，不能让旧实例继续接受管理员密钥。先暂停业务写入，使用旧版本验证并保存独立的 `.vela` 备份、数据库快照和原数据密钥。处理或记录旧版待审批申请，然后下线全部旧实例。使用迁移身份在原库执行新版 `-migrate`，匹配密钥且 `schema_version=1` 时在事务内升级到 2；用 DBA 身份重新应用[运行角色授权](../deploy/runtime-grants.sql)。移除旧的 `VELA_ADMIN_TOKEN`，切回运行账号，执行 `-check`。先启动一个新实例并完成首次改密和权限验收，再扩容。
+## 从 2.0.x 升级到 schema 3
+
+这次身份和 schema 变更需要维护窗口，不能让旧实例继续接受管理员密钥。先暂停业务写入，使用旧版本验证并保存独立的 `.vela` 备份、数据库快照和原数据密钥。处理或记录旧版待审批申请，然后下线全部旧实例。使用迁移身份在原库执行新版 `-migrate`，匹配密钥且 `schema_version=1` 时在事务内依次应用账号、通知和安全迁移到 3；用 DBA 身份重新应用[运行角色授权](../deploy/runtime-grants.sql)。移除旧的 `VELA_ADMIN_TOKEN`，切回运行账号，执行 `-check`。先启动一个新实例并完成首次改密和权限验收，再扩容。
 
 旧的 `viewer/editor/publisher` 令牌立即停止鉴权；保留历史归属和名称占用以免旧申请被冒领。用不同用户名为实际成员创建账号。原 `app` 凭据继续有效。请勿降级连接升级后的库；如需回退，停止所有新实例，隔离原库，按升级前备份恢复到独立库并使用匹配版本，核对期间的数据差异。
 
@@ -95,12 +97,17 @@ go -C tools/legacy run . -in C:/offline/secure.db -out C:/offline/upgrade.sio
 在仓库根目录构建 [Dockerfile](../Dockerfile)，先将基础镜像及最终镜像按组织策略锁定摘要、扫描、签名。发布镜像须经运维授权。镜像以 UID 65532 运行，提供系统 CA、内嵌前端与 `/tmp`。不挂载旧文件库。
 
 ```powershell
-docker build -t vela:v0.0.1 .
+docker build -t vela:v0.0.2 .
 ```
 
 [集群模板](../deploy/kubernetes.yaml) 的 Job 和 Deployment 引用同一 GHCR 版本标签，不含 Secret 值。先确认镜像已发布且集群可拉取，生产环境建议将两处标签改成已核验的多架构镜像摘要。按实际命名空间配置以下资源：`vela-migration` Secret（仅 `url`），`vela-runtime` Secret（`url`、`data-key`），可选的 `vela-console` ConfigMap（`origin`），`vela-pg-ca` ConfigMap（`ca.crt`），`vela-server-tls` Secret（`tls.crt`、`tls.key`，服务 DNS 匹配证书）。两个 URL 使用不同身份，指定相同数据库和 CA。配置入站、出站和 DNS NetworkPolicy。模板仅为 ClusterIP，不创建公网入口。
 
-首次安装只先应用第一个 Job 文档；完成后由 DBA 授权，验证运行身份，再应用其余 Deployment、Service、PDB。升级导入和恢复不能先运行该 Job。根据当前配置正文总量、并发和归档大小调整内存、临时空间、探针阈值和连接池；默认资源不是容量承诺。
+按目标库选择一条路径，**不要一次应用整个模板**：
+
+- **首次安装或 schema 1/2 原库升级**：升级前安排维护窗口，停写并核验数据库快照、加密归档和原数据密钥，下线旧实例。仅应用第一个文档，创建 `vela-migrate-003`，等待此 Job 的 `Complete=True`。旧版 `vela-migrate-002` 可以保留，不修改其不可变的 Pod 模板，也不能把旧 Job 的成功当作本次成功。若需重复执行，先核对上一次结果，使用未占用的 Job 名。
+- **恢复备份或导入旧库**：准备没有 `vela` schema 的独立空库，跳过迁移 Job，用匹配的密钥单独运行 `-restore` 或 `-import-v1`。格式 1、2 的加密备份由新版恢复流程直接转换到 schema 3，不能先建表。
+
+两条路径都须等待操作成功，再由 DBA 重新应用[运行权限](../deploy/runtime-grants.sql)，用运行身份执行 `-check`。检查通过后才应用其余 Deployment、Service、PDB，确认就绪和业务数据无误再恢复流量。迁移失败时保持停写，不要用旧实例连接已升级的库。根据当前配置正文总量、并发和归档大小调整内存、临时空间、探针阈值和连接池；默认资源不是容量承诺。
 
 ## 切流前验收清单
 

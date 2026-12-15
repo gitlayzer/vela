@@ -25,12 +25,13 @@ var notificationBackupTables = []string{
 }
 
 type channelInfo struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Kind      string    `json:"kind"`
-	CreatedAt time.Time `json:"createdAt"`
-	Status    string    `json:"status,omitempty"`
-	Attempts  int       `json:"attempts"`
+	SecurityAlerts bool      `json:"securityAlerts,omitempty"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Kind           string    `json:"kind"`
+	CreatedAt      time.Time `json:"createdAt"`
+	Status         string    `json:"status,omitempty"`
+	Attempts       int       `json:"attempts"`
 }
 
 // Keep the credential type separate from anything serialized in API responses.
@@ -140,6 +141,7 @@ func (a *api) channels(w http.ResponseWriter, r *http.Request) {
 			if res.RowsAffected() != 1 {
 				return missing
 			}
+			tx.batch.Queue(`UPDATE vela.login_alerts SET status='cancelled' WHERE channel_id=$1 AND status IN ('pending','sending')`, id)
 			return logEvent(tx, "", "解绑通知渠道", actor.Name, owner+" / "+id)
 		}, a.guard(r))
 		if err != nil {
@@ -158,7 +160,7 @@ func (s *Store) channelList(ctx context.Context, owner string) ([]channelInfo, e
 	if !exists {
 		return nil, missing
 	}
-	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,c.kind,c.created_at,coalesce(o.status,''),coalesce(o.attempts,0)
+	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,c.kind,c.created_at,c.security_alerts,coalesce(o.status,''),coalesce(o.attempts,0)
 		FROM vela.channels c LEFT JOIN LATERAL (
 			SELECT status,attempts FROM vela.outbox WHERE channel_id=c.id ORDER BY proposal_id DESC LIMIT 1
 		) o ON true WHERE c.owner=$1 ORDER BY c.created_at DESC,c.id`, owner)
@@ -167,7 +169,7 @@ func (s *Store) channelList(ctx context.Context, owner string) ([]channelInfo, e
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (channelInfo, error) {
 		var c channelInfo
-		err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.CreatedAt, &c.Status, &c.Attempts)
+		err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.CreatedAt, &c.SecurityAlerts, &c.Status, &c.Attempts)
 		return c, err
 	})
 }

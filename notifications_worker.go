@@ -38,7 +38,11 @@ func (s *Store) runNotificationWorker(ctx context.Context, publicURL string, tra
 		wait := time.Second
 		if s.ready() {
 			jobCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			found, err := s.dispatchNotification(jobCtx, publicURL, transport)
+			alert, err := s.dispatchLoginAlert(jobCtx, transport)
+			found := false
+			if err == nil {
+				found, err = s.dispatchNotification(jobCtx, publicURL, transport)
+			}
 			cancel()
 			if ctx.Err() != nil {
 				return
@@ -46,7 +50,7 @@ func (s *Store) runNotificationWorker(ctx context.Context, publicURL string, tra
 			if err != nil {
 				slog.Warn("通知任务存储异常", "code", dbCode(err))
 				wait = 5 * time.Second
-			} else if found {
+			} else if found || alert {
 				continue
 			}
 		}

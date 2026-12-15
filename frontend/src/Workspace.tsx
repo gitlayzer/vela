@@ -23,6 +23,7 @@ import { keyOf, type Catalog, type Meta } from '@/lib/model'
 import { Detail, GuidePage } from '@/Detail'
 import { Compare, DeleteConfig, Editor, GrayDecision } from '@/Editor'
 
+const Security = lazy(() => import('@/Security'))
 const SpaceEditor = lazy(() => import('@/Admin').then((m) => ({ default: m.SpaceEditor })))
 const Transfer = lazy(() => import('@/Admin').then((m) => ({ default: m.Transfer })))
 const ListPage = lazy(() => import('@/ListPage'))
@@ -232,6 +233,8 @@ function Content({
       return admin ? <Spaces /> : null
     case 'users':
       return admin ? <Users name={id} /> : null
+    case 'security':
+      return <Security />
     case 'account':
       return <Account />
     case 'tokens':

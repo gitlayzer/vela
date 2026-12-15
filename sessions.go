@@ -97,6 +97,7 @@ type identity struct {
 	Principal
 	hash       string
 	mustChange bool
+	inactive   bool
 	expires    time.Time
 }
 
@@ -111,9 +112,9 @@ func (s *Store) session(ctx context.Context, db rowReader, hash string) (identit
 	v := identity{hash: hash}
 	err := db.QueryRow(ctx, `SELECT u.name,u.role,CASE WHEN u.role='admin' THEN u.spaces ELSE
  ARRAY(SELECT n.id FROM vela.namespaces n WHERE n.id=ANY(u.spaces) AND n.archived_at IS NULL ORDER BY n.id) END,
- u.must_change,t.expires_at FROM vela.sessions t JOIN vela.users u USING(name) CROSS JOIN vela.control c
+ u.must_change,t.expires_at,t.last_active<now()-interval '1 minute' FROM vela.sessions t JOIN vela.users u USING(name) CROSS JOIN vela.control c
  WHERE t.hash=$1 AND t.expires_at>clock_timestamp() AND t.version=u.version AND NOT u.disabled
- AND c.singleton AND c.store_id=$2 AND c.schema_version=$3 AND c.key_id=$4`, hash, s.storeID, schemaVersion, s.mark).Scan(&v.Name, &v.Role, &v.Spaces, &v.mustChange, &v.expires)
+ AND c.singleton AND c.store_id=$2 AND c.schema_version=$3 AND c.key_id=$4`, hash, s.storeID, schemaVersion, s.mark).Scan(&v.Name, &v.Role, &v.Spaces, &v.mustChange, &v.expires, &v.inactive)
 	return v, err
 }
 func sameSession(a, b identity) bool {
@@ -171,7 +172,11 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	}
 	defer releaseHash()
 	browser := consoleSession(r)
-	result, err := a.store.issueSession(r.Context(), in.Name, in.Password, true, browser)
+	kind := "HTTP API"
+	if browser.prefix != "" {
+		kind = "控制台"
+	}
+	result, err := a.store.issueSession(withLoginOrigin(r, kind), in.Name, in.Password, true, browser)
 	if errors.Is(err, badCredentials) {
 		fail(w, 401, badCredentials.Error())
 		return
@@ -202,24 +207,23 @@ func (s *Store) issueSession(ctx context.Context, name, password string, interac
 		return out, offline
 	}
 	if !passwordMatches(encoded, password) {
-		if encoded != "" {
-			if err = s.badPassword(ctx, name, version); err != nil {
-				return out, err
-			}
+		if err = s.failedLogin(ctx, name, version); err != nil {
+			return out, offline
 		}
 		return out, badCredentials
 	}
 	// Lock only the account, never the configuration writer, during login.
 	// Recheck version AFTER hashing so a concurrent password reset always wins.
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		e := tx.QueryRow(ctx, `SELECT u.must_change FROM vela.users u CROSS JOIN vela.control c WHERE u.name=$1 AND u.version=$2 AND NOT u.disabled AND (u.locked_until IS NULL OR u.locked_until<=clock_timestamp()) AND c.store_id=$3 AND c.key_id=$4 AND c.schema_version=$5 FOR UPDATE OF u`, name, version, s.storeID, s.mark, schemaVersion).Scan(&out.MustChange)
+		var role string
+		e := tx.QueryRow(ctx, `SELECT u.must_change,u.role FROM vela.users u CROSS JOIN vela.control c WHERE u.name=$1 AND u.version=$2 AND NOT u.disabled AND (u.locked_until IS NULL OR u.locked_until<=clock_timestamp()) AND c.store_id=$3 AND c.key_id=$4 AND c.schema_version=$5 FOR UPDATE OF u`, name, version, s.storeID, s.mark, schemaVersion).Scan(&out.MustChange, &role)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return badCredentials
 		}
 		if e != nil {
 			return e
 		}
-		if !interactive && out.MustChange {
+		if !interactive && (out.MustChange || role == "auditor") {
 			return badCredentials
 		}
 		if _, e = tx.Exec(ctx, `UPDATE vela.users SET failures=0,locked_until=NULL WHERE name=$1 AND failures>0`, name); e != nil {
@@ -248,18 +252,21 @@ func (s *Store) issueSession(ctx context.Context, name, password string, interac
 				}
 			}
 		}
-		return tx.QueryRow(ctx, `INSERT INTO vela.sessions(hash,name,version,expires_at) VALUES($1,$2,$3,clock_timestamp()+$4*interval '1 second') RETURNING expires_at`, hash, name, version, ttl).Scan(&out.ExpiresAt)
+		info := loginSource(ctx)
+		if err := tx.QueryRow(ctx, `INSERT INTO vela.sessions(hash,name,version,expires_at,source_ip,device) VALUES($1,$2,$3,clock_timestamp()+$4*interval '1 second',$5,$6) RETURNING expires_at`, hash, name, version, ttl, info.ip, info.device).Scan(&out.ExpiresAt); err != nil {
+			return err
+		}
+		return recordLogin(ctx, tx, name, "success")
 	})
+	if errors.Is(err, badCredentials) {
+		if e := s.failedLogin(ctx, name, 0); e != nil {
+			return loginResponse{}, offline
+		}
+	}
 	if err != nil {
 		return loginResponse{}, err
 	}
 	return out, nil
-}
-func (s *Store) badPassword(ctx context.Context, name string, version int64) error {
-	_, e := s.pool.Exec(ctx, `UPDATE vela.users SET failures=CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failures+1 END,
- locked_until=CASE WHEN locked_until IS NULL AND failures>=7 THEN clock_timestamp()+interval '60 seconds' END
- WHERE name=$1 AND version=$2 AND (locked_until IS NULL OR locked_until<=clock_timestamp())`, name, version)
-	return e
 }
 func (a *api) logout(w http.ResponseWriter, r *http.Request) {
 	err := a.store.update(func(tx *writeTx) error {
@@ -299,7 +306,7 @@ func (a *api) password(w http.ResponseWriter, r *http.Request) {
 	}
 	if !passwordMatches(encoded, in.Current) {
 		if encoded != "" {
-			if e = a.store.badPassword(r.Context(), name, version); e != nil {
+			if e = a.store.failedLogin(withLoginOrigin(r, "密码确认"), name, version); e != nil {
 				report(w, e)
 				return
 			}

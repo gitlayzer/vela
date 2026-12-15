@@ -14,6 +14,7 @@ export const roles = {
   admin: '总管理员',
   app: '应用',
   viewer: '只读成员',
+  auditor: '安全审计员',
   editor: '普通开发者',
   publisher: '审批管理员',
 }
@@ -27,6 +28,7 @@ export type User = Principal & {
 }
 export type Approver = Pick<User, 'name' | 'role'>
 export type Channel = {
+  securityAlerts?: boolean
   id: string
   name: string
   kind: 'feishu' | 'lark'
@@ -50,6 +52,7 @@ export type Space = {
 export type Catalog = { spaces: Space[]; archived: Space[]; principal: Principal }
 export type Key = { namespace: string; group: string; dataId: string }
 export type Meta = Key & {
+  sensitive?: boolean
   seq: number
   version: number
   format: Format
@@ -75,6 +78,7 @@ export type Change = {
 }
 export type Operation = 'publish' | 'rollback' | 'delete'
 export type Proposal = Key & {
+  sensitive?: boolean
   id: string
   operation: Operation
   status: keyof typeof statuses

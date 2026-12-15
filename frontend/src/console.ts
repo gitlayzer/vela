@@ -22,12 +22,13 @@ export const views = {
   spaces: '空间管理',
   users: '用户管理',
   account: '个人设置',
+  security: '账号安全',
   tokens: '权限管理',
   ops: '系统与审计',
   guide: '接入指南',
 }
 export type ListView = 'configs' | 'audit' | 'trash'
-export const globalView = (v: View) => ['spaces', 'users', 'tokens', 'ops', 'account'].includes(v)
+export const globalView = (v: View) => ['spaces', 'users', 'tokens', 'ops', 'account', 'security'].includes(v)
 export type View = keyof typeof views
 export type Tab = 'body' | 'gray' | 'history' | 'access'
 export type Filters = { q: string; group: string; page: number; size: number; before: number[] }

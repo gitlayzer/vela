@@ -55,7 +55,7 @@ async function run() {
         await security.waitFor();
         assert.equal(await rail.locator("img,.sea").count(), 0);
         assert.deepEqual(await security.locator("[data-view]").allTextContents(), [
-          "空间管理", "用户管理", "权限管理", "系统与审计", "个人设置",
+          "空间管理", "用户管理", "权限管理", "系统与审计", "账号安全", "个人设置",
         ]);
         assert.deepEqual(await rail.locator('[data-sidebar="footer"] [data-view]').allTextContents(), ["接入指南"]);
         if (p.viewportSize().width === 390) await shot("mobile-navigation");

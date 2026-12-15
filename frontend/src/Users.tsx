@@ -20,7 +20,8 @@ import { date, roles, type Channel, type User } from '@/lib/model'
 const rights = {
   editor: '可提交和撤回变更申请，审批通过后发布。',
   publisher: '可处理他人的申请，在未开启双人审批的空间可直接发布、导入、回滚和管理灰度。',
-  viewer: '可查看和导出配置、查阅历史，不能提交变更或审批。',
+  viewer: '可查看和导出非敏感配置、查阅历史，不能提交变更或审批。',
+  auditor: '只读查看全部登录记录与安全审计，不授予任何配置空间或他人会话管理权。',
 }
 const withdrawals = '失去提交权或审批权的待审申请将自动撤回，原因和操作人会保留在申请详情中。'
 const kinds = { feishu: '飞书', lark: 'Lark' }
@@ -33,7 +34,7 @@ const deliveries = {
 }
 
 type UserAction = { kind: 'new' } | { kind: 'edit' | 'reset' | 'disable' | 'enable'; user: User }
-type ChannelAction = { kind: 'bind' } | { kind: 'remove'; channel: Channel }
+type ChannelAction = { kind: 'bind' } | { kind: 'remove' | 'alert'; channel: Channel }
 type Issued = { user: User; temporaryPassword: string }
 
 function useDialog<T>() {
@@ -132,14 +133,18 @@ export function Users({ name }: { name?: string }) {
               <TableRow key={user.name} data-user={user.name}>
                 <TableCell className="max-w-56 whitespace-normal">
                   <strong className="block wrap-anywhere">{user.name}</strong>
-                  <small className="mt-1 block tabular-nums">创建于 {date(user.createdAt).slice(0, 10)}</small>
+                  <small className="mt-1 block tabular-nums">
+                    创建于 {date(user.createdAt).slice(0, 10)}
+                  </small>
                 </TableCell>
                 <TableCell>{roles[user.role]}</TableCell>
                 <TableCell className="max-w-56 whitespace-normal">
                   {user.role === 'admin' ? (
                     '全部空间'
                   ) : (
-                    <code className="text-xs wrap-anywhere">{user.spaces.join('、')}</code>
+                    <code className="text-xs wrap-anywhere">
+                      {user.role === 'auditor' ? '不授权配置空间' : user.spaces.join('、')}
+                    </code>
                   )}
                 </TableCell>
                 <TableCell>
@@ -308,7 +313,7 @@ function UserDialog({
       submit={user ? '保存修改' : '创建用户'}
       submitId="userSubmit"
       onSubmit={async (fields, data) => {
-        const spaces = grants.read(data)
+        const spaces = role === 'auditor' ? [] : grants.read(data)
         if (!spaces) return
         if (user) return save(spaces, user.disabled, '已更新用户')
         const result = await api.json<Issued>(url, 'POST', { name: fields.name.trim(), role, spaces })
@@ -352,7 +357,7 @@ function UserDialog({
           </small>
         </Field>
       </div>
-      {grants.fields}
+      {role !== 'auditor' && grants.fields}
       {user && <InfoNote>{withdrawals}</InfoNote>}
     </Modal>
   )
@@ -386,7 +391,7 @@ export function Account() {
           </Button>
         }
       />
-      <Channels name={principal.name} />
+      {principal.role !== 'auditor' && <Channels name={principal.name} />}
       {changing && (
         <Modal
           title="修改密码"
@@ -447,8 +452,10 @@ function Channels({ name }: { name: string }) {
         <div className="min-w-0">
           <h2 id="channelTitle">审批通知渠道</h2>
           <p className="help mt-1.5">
-            指定 {name} 审批时，系统会通知所有已绑定渠道。未绑定时，可在「变更审批」中查看申请。每个账号最多绑定
-            8 个渠道。
+            指定 {name}{' '}
+            审批时，系统会通知所有已绑定渠道。未绑定时，可在「变更审批」中查看申请。每个账号最多绑定 8
+            个渠道。
+            {name === 'admin' && '可单独开启账号锁定告警，向选中渠道发送账号、时间和事件编号。'}
           </p>
         </div>
         <Button
@@ -492,6 +499,16 @@ function Channels({ name }: { name: string }) {
                 {!!channel.attempts && <small className="mt-1 block">尝试 {channel.attempts} 次</small>}
               </TableCell>
               <TableCell>
+                {name === 'admin' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-do="alert"
+                    onClick={(event) => show({ kind: 'alert', channel }, event.currentTarget)}
+                  >
+                    {channel.securityAlerts ? '关闭锁定告警' : '启用锁定告警'}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -505,6 +522,26 @@ function Channels({ name }: { name: string }) {
             </TableRow>
           ))}
         </PageTable>
+      )}
+      {action?.kind === 'alert' && (
+        <Modal
+          title={action.channel.securityAlerts ? '关闭锁定告警？' : '启用锁定告警？'}
+          description={action.channel.name}
+          submit="确认"
+          onCancel={close}
+          cancelLabel="取消"
+          onSubmit={async () => {
+            await api.json('/v1/security/channel', 'POST', {
+              id: action.channel.id,
+              enabled: !action.channel.securityAlerts,
+            })
+            close()
+            void list.refetch()
+            notice('锁定告警设置已更新')
+          }}
+        >
+          <p>只发送账号、锁定时间和事件编号。请确保接收群成员有权查看这些信息。关闭后将取消未发送的告警。</p>
+        </Modal>
       )}
       {action?.kind === 'bind' && (
         <Modal

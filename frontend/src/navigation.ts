@@ -11,13 +11,17 @@ export function routeHash({ view, namespace, id }: Route) {
 }
 export function allowedRoute(route: Route, catalog: Catalog): Route {
   const { spaces, principal } = catalog
+  if (principal.role === 'auditor') return { view: route.view === 'account' ? 'account' : 'security' }
   const view =
-    globalView(route.view) && route.view !== 'account' && principal.role !== 'admin' ? 'configs' : route.view
+    globalView(route.view) && !['account', 'security'].includes(route.view) && principal.role !== 'admin'
+      ? 'configs'
+      : route.view
   const found = spaces.find((s) => s.id === route.namespace)
   const namespace = found?.id ?? spaces.find((s) => s.id === 'public')?.id ?? spaces[0]?.id
   if (view === 'users' && route.id && /^[a-z][a-z0-9_.-]{2,47}$/.test(route.id))
     return { view, namespace, id: route.id }
-  const id = view === 'approvals' && found && route.id && /^[0-9a-f]{16}$/.test(route.id) ? route.id : undefined
+  const id =
+    view === 'approvals' && found && route.id && /^[0-9a-f]{16}$/.test(route.id) ? route.id : undefined
   return { view, namespace, id }
 }
 export function readRoute(catalog: Catalog, previous?: string) {

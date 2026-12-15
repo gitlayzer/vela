@@ -2,7 +2,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: vela-migrate-002
+  name: vela-migrate-003
 spec:
   backoffLimit: 1
   activeDeadlineSeconds: 300
@@ -15,7 +15,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: migrate
-          image: ghcr.io/gitlayzer/vela:v0.0.1
+          image: ghcr.io/gitlayzer/vela:v0.0.2
           args: ["-migrate"]
           securityContext:
             readOnlyRootFilesystem: true
@@ -58,7 +58,7 @@ spec:
           labelSelector: {matchLabels: {app: vela}}
       containers:
         - name: vela
-          image: ghcr.io/gitlayzer/vela:v0.0.1
+          image: ghcr.io/gitlayzer/vela:v0.0.2
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

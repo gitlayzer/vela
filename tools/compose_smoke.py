@@ -32,7 +32,8 @@ def require(condition, message):
 
 
 class Deployment:
-    def __init__(self, root):
+    def __init__(self, root, local_image=False):
+        self.local_image = local_image
         self.name = 'vela-ci-' + secrets.token_hex(16)
         self.directory = root / 'standalone'
         self.directory.mkdir()
@@ -88,14 +89,21 @@ class Deployment:
                 'Expected only the loopback HTTPS port')
 
     def pull(self):
-        self.compose('pull')
+        # A candidate is already loaded in this runner's daemon by Buildx.
+        if self.local_image:
+            self.compose('pull', 'postgres', 'tools')
+        else:
+            self.compose('pull')
         arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()]
         actual = self.docker('image', 'inspect', '--format', '{{.Os}}/{{.Architecture}}', IMAGE)
         require(actual.strip().decode() == 'linux/' + arch, 'Unexpected image platform')
-        print(f'Pulled the published image for linux/{arch}')
+        print(f'Verified image for linux/{arch}')
 
     def start(self):
-        self.compose('up', '-d')
+        if self.local_image:
+            self.compose('up', '-d', '--pull', 'never')
+        else:
+            self.compose('up', '-d')
         deadline = time.monotonic() + 120
         while True:
             output = self.compose('ps', '--all', '--format', 'json').strip()
@@ -161,6 +169,21 @@ class Deployment:
                          data={'expectedVersion': 0, 'format': 'text', 'content': content, 'note': 'CI'})
         require(self.request('GET', CONFIG, token=token) == content.encode(), 'Configuration did not persist')
 
+    def security(self, password, content):
+        token = self.login(password)
+        records = json.loads(self.request('GET', '/v1/security/logins?result=success', token=token))
+        require(records['items'], 'No successful login recorded')
+        devices = json.loads(self.request('GET', '/v1/security/devices', token=token))
+        require(sum(row['current'] for row in devices['items']) == 1, 'Missing current device')
+        self.request('POST', CONFIG + '/sensitivity', token=token, expected=204,
+                     data={'sensitive': True, 'expectedVersion': 1, 'confirm': 'public/ci/smoke.txt'})
+        self.request('GET', CONFIG, token=token, expected=403)
+        protected = json.loads(self.request('GET', CONFIG + '/revisions/1', token=token))
+        require(protected['sensitive'] and not protected['content'], 'Revision not hidden')
+        revealed = json.loads(self.request('POST', CONFIG + '/reveal', token=token,
+                                          data={'currentPassword': password, 'version': 1}))
+        require(revealed['content'] == content, 'Confirmed reveal failed')
+
     def missing_cluster(self):
         # QA-01: move, never delete, only this run's stopped disposable cluster.
         volume = self.name + '_pgdata'
@@ -184,7 +207,8 @@ def main():
     require(os.getenv('GITHUB_ACTIONS') == 'true' and os.getenv('CI_RUNNER_KIND') == 'github-hosted'
             and sys.platform == 'linux', 'Run only on disposable GitHub-hosted Linux runners')
     with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as root:
-        deployment = Deployment(Path(root))
+        require(sys.argv[1:] in ([], ['--local-image']), 'Unexpected smoke test mode')
+        deployment = Deployment(Path(root), local_image=bool(sys.argv[1:]))
         print('Check standalone project isolation and pull images')
         deployment.preflight()
         deployment.pull()
@@ -206,6 +230,9 @@ def main():
                 require(b'initialPassword' not in deployment.compose('logs', '--no-color', 'vela'),
                         'Admin was initialized again')
                 deployment.verify(password, content)
+            if deployment.local_image:
+                print('Verify security history, device identity and confirmed sensitive reads')
+                deployment.security(password, content)
         finally:
             deployment.compose('down', '--volumes')
         print('Standalone Compose checks passed; disposable project removed')

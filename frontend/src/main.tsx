@@ -167,16 +167,22 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [access])
   useEffect(() => {
-    // Revalidate on a tab switch or bfcache return without disturbing an active editor.
+    // Read-only check: never refresh the expiry, touch last-active or discard a
+    // draft just because a replica is offline. Only one probe may be in flight.
+    let probe: Api | undefined
     async function check() {
-      if (!access || active.current !== access.api) return
+      if (!access || active.current !== access.api || document.hidden || probe) return
+      const request = createApi('', () => {})
+      probe = request
       try {
-        const grant = await createApi('', () => {}).json<Grant | undefined>('/v1/session')
-        if (active.current === access.api && grant?.sessionId !== access.grant.sessionId)
+        const grant = await request.json<Grant | undefined>('/v1/session')
+        if (probe === request && active.current === access.api && grant?.sessionId !== access.grant.sessionId)
           clear(!access.workspace, expired)
       } catch (err) {
-        if (active.current === access.api && err instanceof ApiError && err.status === 401)
+        if (probe === request && active.current === access.api && err instanceof ApiError && err.status === 401)
           clear(!access.workspace, expired)
+      } finally {
+        if (probe === request) probe = undefined
       }
     }
     function message({ data }: MessageEvent) {
@@ -184,21 +190,33 @@ function App() {
       else if (loading === 'resume') void resume()
       else if (data.login) void check()
     }
+    let timer: number | undefined
+    function stopChecking() {
+      window.clearInterval(timer)
+      probe?.close()
+      probe = undefined
+    }
     function visible() {
-      if (document.visibilityState === 'visible') void check()
+      stopChecking()
+      if (access && !document.hidden) {
+        void check()
+        timer = window.setInterval(check, 25_000)
+      }
     }
     function shown(event: PageTransitionEvent) {
       if (event.persisted) void resume()
     }
+    if (access && !document.hidden) timer = window.setInterval(check, 25_000)
     tabs?.addEventListener('message', message)
     document.addEventListener('visibilitychange', visible)
     window.addEventListener('pageshow', shown)
     return () => {
+      stopChecking()
       tabs?.removeEventListener('message', message)
       document.removeEventListener('visibilitychange', visible)
       window.removeEventListener('pageshow', shown)
     }
-  }, [access, loading, retry])
+  }, [access, loading])
 
   async function login(form: HTMLFormElement) {
     setChanged(false)

@@ -101,7 +101,8 @@ func (g *nacosGateway) resolve(ctx context.Context, grant nacosGrant) (identity,
 			return identity{}, forbidden
 		}
 		v, e := g.s.session(ctx, g.s.pool, grant.hash)
-		if e == nil && !v.mustChange {
+		if e == nil && !v.mustChange && v.Role != "auditor" {
+			g.s.touchSession(ctx, v)
 			return v, nil
 		}
 		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
@@ -171,7 +172,7 @@ func (g *nacosGateway) authorize(v identity, key nacosKey) error {
 	if e != nil || n.Archived {
 		return forbidden
 	}
-	return nil
+	return g.s.allowSDKRead(v, k)
 }
 
 type wireDigest struct {

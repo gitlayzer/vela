@@ -31,12 +31,15 @@ var accountsSQL string
 //go:embed migrations/003_notifications.sql
 var notificationsSQL string
 
-var schemaSQL = coreSQL + "\n" + accountsSQL + "\n" + notificationsSQL
+//go:embed migrations/004_security.sql
+var securitySQL string
+
+var schemaSQL = coreSQL + "\n" + accountsSQL + "\n" + notificationsSQL + "\n" + securitySQL
 
 var offline = errors.New("PostgreSQL 未就绪，暂时无法提供一致的服务")
 var wrongDB = errors.New("数据库身份、版本或数据密钥不匹配，请核对目标库与密钥")
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 // Recheck existing pooled sessions after a switchover. A read-only replica
 // must never keep an instance healthy with a stale generation and stale grants.
@@ -111,8 +114,12 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, key []byte) error {
 			if !bytes.Equal(id, s.mark) {
 				return wrongDB
 			}
-			if ver == 1 {
-				if _, err := tx.Exec(ctx, accountsSQL+"\n"+notificationsSQL); err != nil {
+			if ver == 1 || ver == 2 {
+				upgrade := securitySQL
+				if ver == 1 {
+					upgrade = accountsSQL + "\n" + notificationsSQL + "\n" + upgrade
+				}
+				if _, err := tx.Exec(ctx, upgrade); err != nil {
 					return err
 				}
 				_, err := tx.Exec(ctx, `UPDATE vela.control SET schema_version=$1 WHERE singleton`, schemaVersion)

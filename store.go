@@ -26,17 +26,18 @@ import (
 type Key = client.Key
 type Meta struct {
 	Key
-	Version uint64    `json:"version"`
-	Seq     uint64    `json:"seq"`
-	Format  string    `json:"format"`
-	Note    string    `json:"note"`
-	Author  string    `json:"author"`
-	Action  string    `json:"action"`
-	From    uint64    `json:"from,omitempty"`
-	Updated time.Time `json:"updated"`
-	Size    int       `json:"size"`
-	Hash    string    `json:"hash"`
-	Deleted bool      `json:"deleted"`
+	Sensitive bool      `json:"sensitive,omitempty"`
+	Version   uint64    `json:"version"`
+	Seq       uint64    `json:"seq"`
+	Format    string    `json:"format"`
+	Note      string    `json:"note"`
+	Author    string    `json:"author"`
+	Action    string    `json:"action"`
+	From      uint64    `json:"from,omitempty"`
+	Updated   time.Time `json:"updated"`
+	Size      int       `json:"size"`
+	Hash      string    `json:"hash"`
+	Deleted   bool      `json:"deleted"`
 }
 type Snapshot struct {
 	Meta
@@ -76,28 +77,33 @@ func (s *Store) get(k Key) *Snapshot {
 	defer s.visibility.RUnlock()
 	return s.current[k]
 }
-func (s *Store) list(ns string, deleted bool) []Meta { return s.find(ns, deleted, "", "", false) }
-func (s *Store) find(ns string, deleted bool, q, group string, content bool) []Meta {
-	rows := []Meta{}
-	var matches []*Snapshot
-	q = strings.ToLower(strings.TrimSpace(q))
+func (s *Store) list(ns string, deleted bool) []Meta {
+	return filterConfigs(s.candidates(ns, deleted, ""), "", false, nil)
+}
+
+// Sample immutable heads before consulting the primary for the policy. Never
+// put a protected body or note through the case-folding/search path.
+func (s *Store) candidates(ns string, deleted bool, group string) []*Snapshot {
 	s.visibility.RLock()
+	defer s.visibility.RUnlock()
+	var rows []*Snapshot
 	for k, v := range s.current {
-		if k.Namespace != ns || v.Deleted != deleted || group != "" && group != k.Group {
-			continue
-		}
-		if q == "" {
-			rows = append(rows, v.Meta)
-		} else {
-			matches = append(matches, v)
+		if k.Namespace == ns && v.Deleted == deleted && (group == "" || group == k.Group) {
+			rows = append(rows, v)
 		}
 	}
-	s.visibility.RUnlock()
-	// Scan immutable bodies outside the publication lock. A large content
-	// search must not stall application reads behind a waiting writer.
-	for _, v := range matches {
-		if strings.Contains(strings.ToLower(v.Group+" "+v.DataID+" "+v.Note), q) || content && strings.Contains(strings.ToLower(v.Content), q) {
-			rows = append(rows, v.Meta)
+	return rows
+}
+func filterConfigs(candidates []*Snapshot, q string, content bool, policies map[Key]bool) []Meta {
+	rows := []Meta{}
+	q = strings.ToLower(strings.TrimSpace(q))
+	for _, v := range candidates {
+		m := v.Meta
+		if policies[v.Key] {
+			m.mask()
+		}
+		if q == "" || strings.Contains(strings.ToLower(m.Group+" "+m.DataID+" "+m.Note), q) || content && !m.Sensitive && strings.Contains(strings.ToLower(v.Content), q) {
+			rows = append(rows, m)
 		}
 	}
 	slices.SortFunc(rows, func(a, b Meta) int { return cmp.Compare(b.Seq, a.Seq) })
@@ -170,7 +176,7 @@ func (s *Store) filteredHistory(k *Key, ns string, before uint64, q, group strin
 	}
 	if q != "" {
 		args = append(args, q)
-		sql += fmt.Sprintf(` AND strpos(lower(concat_ws(' ',group_name,data_id,meta->>'note',meta->>'author')),lower($%d))>0`, len(args))
+		sql += fmt.Sprintf(` AND strpos(lower(concat_ws(' ',group_name,data_id,CASE WHEN NOT EXISTS (SELECT FROM vela.sensitive_keys sk WHERE sk.namespace=revisions.namespace AND sk.group_name=revisions.group_name AND sk.data_id=revisions.data_id) THEN meta->>'note' END,meta->>'author')),lower($%d))>0`, len(args))
 	}
 	rows, e := s.pool.Query(ctx, sql+" ORDER BY "+order+" DESC LIMIT 100", args...)
 	if e != nil {

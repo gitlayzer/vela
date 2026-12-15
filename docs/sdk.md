@@ -3,7 +3,7 @@
 已使用 `nacos-sdk-go` 的服务可以保留原 SDK，按 [Nacos 接入说明](nacos.md) 配置单独的 SDK 地址。以下内容适用于 Vela 的[原生 Go 客户端](../client/)，它只依赖 Go 标准库。
 
 ```powershell
-go get github.com/gitlayzer/vela/client@v0.0.1
+go get github.com/gitlayzer/vela/client@v0.0.2
 ```
 
 在 Go 文件中导入 `github.com/gitlayzer/vela/client`。以下 ID 需要按已有实际配置替换。服务上线后，可用[完整示例](../examples/watch/main.go)订阅网关、日志和开关配置，按 Ctrl+C 退出。示例只打印标识、版本、删除标记和字节数，不打印正文或令牌。

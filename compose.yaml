@@ -12,7 +12,7 @@ x-client: &client
   PGSSLKEY: /auth/client.key
 
 x-vela: &vela
-  image: ghcr.io/gitlayzer/vela:v0.0.1
+  image: ghcr.io/gitlayzer/vela:v0.0.2
   user: "65532:65532"
   read_only: true
   tmpfs: [/tmp:mode=1777]
@@ -175,7 +175,11 @@ services:
         GRANT INSERT,DELETE ON vela.tokens,vela.changes TO vela_runtime;
         GRANT INSERT,UPDATE ON vela.users TO vela_runtime;
         GRANT INSERT,DELETE ON vela.sessions TO vela_runtime;
+        GRANT UPDATE (last_active) ON vela.sessions TO vela_runtime;
+        GRANT INSERT,DELETE ON vela.login_history,vela.sensitive_keys TO vela_runtime;
+        GRANT INSERT,UPDATE ON vela.login_alerts TO vela_runtime;
         GRANT INSERT,DELETE ON vela.channels TO vela_runtime;
+        GRANT UPDATE (security_alerts) ON vela.channels TO vela_runtime;
         GRANT INSERT,UPDATE ON vela.outbox TO vela_runtime;
         COMMIT;
 

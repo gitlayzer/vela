@@ -150,7 +150,20 @@ func (a *api) grayConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" || r.Method == "HEAD" {
-		respond(w, 200, map[string]any{"gray": a.store.grayFor(k), "listeners": a.store.hub.count(k), "current": currentMeta(a.store.get(k))})
+		g, current := a.store.grayFor(k), currentMeta(a.store.get(k))
+		hidden, ok := a.protected(w, r, k)
+		if !ok {
+			return
+		}
+		if hidden {
+			g = maskedGray(g)
+			if current != nil {
+				m := *current
+				m.mask()
+				current = &m
+			}
+		}
+		respond(w, 200, map[string]any{"gray": g, "listeners": a.store.hub.count(k), "current": current})
 		return
 	}
 	var req grayInput
@@ -161,6 +174,19 @@ func (a *api) grayConfig(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		report(w, e)
 		return
+	}
+	hidden, ok := a.protected(w, r, k)
+	if !ok {
+		return
+	}
+	if hidden {
+		switch m := v.(type) {
+		case *Gray:
+			v = maskedGray(m)
+		case Meta:
+			m.mask()
+			v = m
+		}
 	}
 	respond(w, 200, v)
 }
@@ -177,7 +203,8 @@ type proposalInput struct {
 	Operation string `json:"operation"`
 }
 type Proposal struct {
-	ID string `json:"id"`
+	Sensitive bool   `json:"sensitive,omitempty"`
+	ID        string `json:"id"`
 	Key
 	Operation string     `json:"operation"`
 	Submitted time.Time  `json:"submitted"`
@@ -367,6 +394,15 @@ func (a *api) proposal(w http.ResponseWriter, r *http.Request) {
 			report(w, e)
 			return
 		}
+		policies, ok := a.policies(w, r, ns)
+		if !ok {
+			return
+		}
+		for i := range out {
+			if policies[out[i].Key] {
+				out[i].mask()
+			}
+		}
 		respond(w, 200, out)
 		return
 	}
@@ -384,6 +420,13 @@ func (a *api) proposal(w http.ResponseWriter, r *http.Request) {
 			report(w, e)
 			return
 		}
+		hidden, ok := a.protected(w, r, v.Key)
+		if !ok {
+			return
+		}
+		if hidden {
+			v.mask()
+		}
 		respond(w, 201, v)
 		return
 	}
@@ -398,6 +441,13 @@ func (a *api) proposal(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		report(w, e)
 		return
+	}
+	hidden, ok := a.protected(w, r, v.Key)
+	if !ok {
+		return
+	}
+	if hidden {
+		v.mask()
 	}
 	respond(w, 200, v)
 }
@@ -469,6 +519,15 @@ func (a *api) transfer(w http.ResponseWriter, r *http.Request) {
 			report(w, e)
 			return
 		}
+		policies, ok := a.policies(w, r, ns)
+		if !ok {
+			return
+		}
+		for i := range out {
+			if policies[out[i].Key] {
+				out[i].mask()
+			}
+		}
 		respond(w, 200, out)
 		return
 	}
@@ -480,6 +539,11 @@ func (a *api) transfer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.store.visibility.RUnlock()
+	policies, ok := a.policies(w, r, ns)
+	if !ok {
+		return
+	}
+	rows.Items = slices.DeleteFunc(rows.Items, func(v portable) bool { return policies[Key{Namespace: ns, Group: v.Group, DataID: v.DataID}] })
 	slices.SortFunc(rows.Items, func(x, y portable) int { return strings.Compare(x.Group+"/"+x.DataID, y.Group+"/"+y.DataID) })
 	w.Header().Set("Content-Disposition", `attachment; filename="vela-`+ns+`.json"`)
 	respond(w, 200, rows)

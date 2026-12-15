@@ -6,7 +6,7 @@
 <p align="center">多环境 &nbsp;·&nbsp; 审批 &nbsp;·&nbsp; 灰度 &nbsp;·&nbsp; 订阅 &nbsp;·&nbsp; 回滚</p>
 <p align="center">
   <a href="https://github.com/gitlayzer/vela/actions/workflows/ci.yml"><img src="https://github.com/gitlayzer/vela/actions/workflows/ci.yml/badge.svg?branch=main" height="20" alt="main 分支 CI 状态"></a>&nbsp;
-  <a href="https://github.com/gitlayzer/vela/releases/tag/v0.0.1"><img src="https://img.shields.io/badge/release-v0.0.1-3058ED?labelColor=343B43" height="20" alt="下载 v0.0.1"></a>&nbsp;
+  <a href="https://github.com/gitlayzer/vela/releases/tag/v0.0.2" title="同名版本发布后可查看发行说明"><img src="https://img.shields.io/badge/source-v0.0.2-3058ED?labelColor=343B43" height="20" alt="源码版本 v0.0.2"></a>&nbsp;
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-256688?labelColor=343B43" height="20" alt="MIT 许可证"></a>
 </p>
 <p align="center">
@@ -32,16 +32,36 @@
 | **配置订阅** | 应用可订阅单条或多条配置，变更后按需获取新值。已有 Nacos 配置客户端可按[兼容清单](docs/nacos.md)接入。 |
 | **历史与回滚** | 查看谁在何时改了什么，对比历史版本并回滚。回滚会生成新版本，原有记录仍保留；误删的配置可从回收站恢复。 |
 | **权限与审计** | 按角色和命名空间分配查看、提交和审批权限，在审计记录中追溯操作。每个应用的只读令牌可单独签发和撤销。 |
+| **账号安全** | 在[账号安全](docs/access.md)查看登录记录、识别当前设备并下线其他会话。管理员可把账号锁定告警发送到指定飞书或 Lark 群，或委派只读安全审计。 |
+| **敏感配置** | 预先保护配置键，正文默认隐藏，不参与正文搜索和明文导出。总管理员或授权空间的审批管理员须再次验证本人密码，查看操作可追溯。 |
 | **加密与备份** | 配置正文、灰度内容和审批申请加密存储。管理员可下载加密备份，按[恢复手册](docs/operations.md)在独立数据库中恢复。 |
 
 ## 快速开始
 
-### 单文件部署（本机）
+**从旧版本升级？** v0.0.2 使用 schema 3。请安排维护窗口，先备份原库和数据密钥，按[升级说明](docs/operations.md)迁移并重新授权，再启动新版。
 
-只需 [compose.yaml](compose.yaml) 和 Docker Engine 28+、Compose v2.23.1+（Linux 容器，amd64 / arm64）。在空目录执行以下命令（Linux 将 `curl.exe` 换成 `curl`），自动启动 PostgreSQL 17 和内置 Web 控制台的星帆，无需源码、`.env` 或自备证书。
+### 源码分支本机试用（无需已发布镜像）
+
+本分支的 `v0.0.2` 是源码版本，不代表 GitHub Release 或 GHCR 镜像已发布。使用 Docker Engine 28+ 和 Compose v2.23.1+（Linux 容器，amd64 / arm64），在本分支仓库根目录构建本机镜像，再按原 [compose.yaml](compose.yaml) 启动。下列命令不推送镜像：
 
 ```powershell
-curl.exe -fL https://raw.githubusercontent.com/gitlayzer/vela/main/compose.yaml -o compose.yaml
+docker build -t ghcr.io/gitlayzer/vela:v0.0.2 .
+```
+
+```powershell
+docker compose pull postgres tools
+```
+
+```powershell
+docker compose up -d --pull never
+```
+
+### 单文件部署（同版本镜像发布后）
+
+确认版本标签和公开镜像均可用后，在空目录执行以下命令（Linux 将 `curl.exe` 换成 `curl`），自动启动 PostgreSQL 17 和内置 Web 控制台的星帆，无需源码、`.env` 或自备证书。
+
+```powershell
+curl.exe -fL https://raw.githubusercontent.com/gitlayzer/vela/v0.0.2/compose.yaml -o compose.yaml
 ```
 
 ```powershell
@@ -58,7 +78,7 @@ docker compose logs setup vela
 
 ### 手动部署（自备数据库）
 
-从 [GitHub Releases](https://github.com/gitlayzer/vela/releases) 下载程序或完整包，也可以使用镜像 `ghcr.io/gitlayzer/vela:v0.0.1`。
+可使用本地编译的程序，或在正式发布后从 [GitHub Releases](https://github.com/gitlayzer/vela/releases) 下载同版本程序或完整包。
 
 准备独立的 UTF-8 PostgreSQL 数据库，建议 PostgreSQL 17 或 18。通过环境或 Secret 注入以下变量，不要将实际值写入仓库。
 

@@ -108,7 +108,7 @@ def main():
     paths = [Path(f) for f in ['README.md', 'LICENSE', 'VERSION', 'THIRD-PARTY-NOTICES.txt', 'go.mod', 'go.sum',
                                '.gitattributes', '.github/workflows/ci.yml',
                                '.gitignore', '.dockerignore', 'Dockerfile', 'compose.yaml',
-                               'tools/release.py', 'tools/compose_smoke.py']]
+                               'tools/release.py', 'tools/compose_smoke.py', 'tools/security_gate.py']]
     paths.extend(Path('docs') / f for f in DOCS)
     paths.extend(Path('.').glob('*.go'))
     for directory, patterns in [
@@ -121,7 +121,7 @@ def main():
                            'java/README.md', 'java/pom.xml', 'java/src/main/java/interop/*.java',
                            'py/interop.py', 'py/requirements-*.txt', 'dotnet/Interop.csproj',
                            'dotnet/Program.cs', 'node/interop.cjs', 'node/package.json']),
-        ('e2e', ['package.json','package-lock.json','engine.cjs','postgres.cjs','edge.cjs','navigation.cjs','controls.cjs','accessibility.cjs','session.cjs','accounts.cjs'])]:
+        ('e2e', ['package.json','package-lock.json','engine.cjs','postgres.cjs','edge.cjs','navigation.cjs','controls.cjs','accessibility.cjs','session.cjs','accounts.cjs','security.cjs'])]:
         for pattern in patterns:
             paths.extend(Path(directory).glob(pattern))
     assert Path('public/index.html') in paths and Path('e2e/postgres.cjs') in paths

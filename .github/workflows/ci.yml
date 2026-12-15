@@ -63,6 +63,8 @@ jobs:
           go vet ./...
           go vet -tags wasmqa,nacossoak ./...
           go -C tools/legacy vet ./...
+      - name: Mandatory security regressions (PGlite and Chrome)
+        run: python3 -I tools/security_gate.py
       - name: Run tests against disposable databases
         run: |
           go -C tools/legacy test -mod=readonly -count=1 ./...
@@ -122,6 +124,35 @@ jobs:
         env:
           CI_RUNNER_KIND: ${{ runner.environment }}
         run: python3 -I -u tools/compose_smoke.py
+
+  compose-candidate:
+    name: Candidate Compose (${{ matrix.arch }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/v0.0.2' && !github.event.deleted
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Load native image into this runner only
+        run: |
+          python3 -I tools/release.py --check --tag v0.0.2
+          docker buildx build --platform linux/${{ matrix.arch }} --load --tag "ghcr.io/gitlayzer/vela:$(<VERSION)" .
+      - name: Smoke test local candidate without pulling Vela
+        env:
+          CI_RUNNER_KIND: ${{ runner.environment }}
+        run: python3 -I -u tools/compose_smoke.py --local-image
 
   publish-image:
     name: Publish the versioned GHCR image

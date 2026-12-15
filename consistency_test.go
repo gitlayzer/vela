@@ -108,6 +108,22 @@ func TestGrantFile(t *testing.T) {
 	}
 	accessCall(t, h, "POST", "/v1/logout", review.Token, `{}`, 204)
 	t.Log("runtime role created user, rotated password, dispatched notification and revoked session")
+	// Exercise schema 3 using only the documented runtime grants.
+	channel, err := s.addChannel("admin", "admin", "security", "lark", webhookCredentials{URL: fixtureHook("open.larksuite.com")})
+	mustOK(t, err)
+	accessCall(t, h, "POST", "/v1/security/channel", testAdmin, bodyJSON(map[string]any{"id": channel.ID, "enabled": true}), 204)
+	for range 8 {
+		mustOK(t, s.failedLogin(ctx, "admin", 1))
+	}
+	found, err = s.dispatchLoginAlert(ctx, notificationReceiver(func(*http.Request) (*http.Response, error) {
+		return hookResponse(200, `{"code":0}`), nil
+	}))
+	mustOK(t, err)
+	if !found {
+		t.Fatal("runtime role could not lease a security alert")
+	}
+	accessCall(t, h, "GET", "/v1/security/logins?result=locked", testAdmin, "", 200)
+	accessCall(t, h, "POST", "/v1/configs/public/ops/new/sensitivity", testAdmin, `{"expectedVersion":0,"confirm":"public/ops/new","sensitive":true}`, 204)
 	mustOK(t, s.verify())
 	_ = readTestBackup(t, s)
 	for _, q := range []string{`DELETE FROM vela.revisions`, `UPDATE vela.control SET schema_version=2`, `DELETE FROM vela.token_names`, `CREATE TABLE vela.forbidden(i int)`} {

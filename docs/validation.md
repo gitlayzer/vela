@@ -1,5 +1,15 @@
 # 测试方法与验收边界
 
+## v0.0.2 安全门禁
+
+安装本机 Chrome、Go、Node、Python 和锁定依赖，按 README 构建前端，并执行 `npm --prefix e2e ci --ignore-scripts --no-audit`。从仓库根目录运行：
+
+```powershell
+python -I tools/security_gate.py
+```
+
+门禁对照 16 个必测用例名核验 `go test -json` 的通过事件，包括原有角色矩阵、身份与空间范围、授权持久化与撤销、指定审批、管理数据备份往返，以及账号隔离、会话下线、锁定与假发送器、正文保护、schema 1/2 升级和旧归档、授权脚本及浏览器。缺失、跳过、重复或失败均阻断，Actions 摘要逐项列出结果。`TestSecurityBrowser` 仅在门禁打开 `VELA_SECURITY_BROWSER=1` 时运行，使用临时 PGlite、随机回环端口和全新 Chrome 上下文，不使用现有验收账号。它不启动通知发送器，禁止访问其他网页。此处是复验方法，不是生产或外部服务验收结论。
+
 ## 首次公开发布前的隔离验证
 
 2026-12-14，Windows 11 x64，Go 1.27.3，Chrome 158，PGlite 0.6.3 隔离测试库。正式构建仍只使用 PostgreSQL。本次核验范围是配置中心 SDK 接入、控制台和原有功能回归。未接入业务数据库、真实通知群或生产集群。

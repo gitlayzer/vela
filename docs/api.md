@@ -30,6 +30,22 @@
 
 管理详情、字段约束和通知语义见[账户与授权](access.md)。
 
+## 账号安全与敏感保护
+
+查询接口返回 `{items,more}`，按时间倒序，每页 25 条。`offset` 从 0 起；默认只看本人，`scope=all` 请求全局，`account` 精确匹配账号。所有操作都要求有效且已完成首次改密的人员会话。
+
+| 接口 | 行为与权限 |
+|---|---|
+| `GET /v1/security/logins` | `result=success/failure/locked` 三选一。返回 `id,account,at,source,device,result,alerts`。只有总管理员和安全审计员可看全局。 |
+| `GET /v1/security/devices` | 返回 `id,account,source,device,current,createdAt,lastActive,expiresAt`。`id` 是独立随机设备标识，不能认证。只有总管理员可看全局。 |
+| `POST /v1/security/revoke` | `{account,id,confirm:true}` 结束指定设备；改为 `{account,others:true,confirm:true}` 结束该账号除请求者当前设备外的有效会话。仅本人或总管理员，返回 `{ended}`，无可下线设备为 404。 |
+| `GET /v1/security/audit` | 总管理员和安全审计员查看安全操作事件，`account` 按操作人筛选。 |
+| `POST /v1/security/channel` | 总管理员用 `{id,enabled}` 设置本人渠道的锁定告警。成功 204，渠道列表以 `securityAlerts` 表示启用状态。 |
+| `POST K/sensitivity` | 总管理员用 `{sensitive,confirm,expectedVersion}` 设置保护策略；`confirm` 是完整的 `namespace/group/dataId`，首次发布前用版本 0。成功 204，重复或过期操作返回 409。 |
+| `POST K/reveal` | 总管理员或本空间审批管理员，提交 `currentPassword` 和 `version`、`grayRevision`、`proposalId` 之一。验证和审计成功返回仅本次有效的 `{content}`，不可缓存。 |
+
+受保护键：人员原文 GET 为 403，列表、历史、版本、灰度和审批返回 `sensitive:true`，省略或清空正文、摘要和说明；正文查询不匹配敏感值，导出略过此键。应用按原有授权读取。权限与告警设置见[账号安全](access.md)。
+
 ## 空间
 
 | 请求 | 参数及效果 |
@@ -77,7 +93,7 @@
 
 ## 迁移、授权和运维
 
-- `GET /v1/export?namespace=qa` 返回当前正式内容。`POST /v1/import?namespace=qa` 采用相同结构。`{"schema":1,"items":[{"group":"g","dataId":"a","format":"text","content":"ok"}]}`。最多 500 条，正文合计 4 MiB，外层 JSON 25 MiB。默认仅新建，API 单项可带 `expectedVersion` 受控更新。目标空间须存在，任一冲突或校验失败时整批撤销。
+- `GET /v1/export?namespace=qa` 返回非敏感配置的当前正式内容。`POST /v1/import?namespace=qa` 采用相同结构。`{"schema":1,"items":[{"group":"g","dataId":"a","format":"text","content":"ok"}]}`。最多 500 条，正文合计 4 MiB，外层 JSON 25 MiB。默认仅新建，API 单项可带 `expectedVersion` 受控更新。目标空间须存在，任一冲突或校验失败时整批撤销。
 - `GET /v1/tokens`、`POST /v1/tokens`、`DELETE /v1/tokens/{id}` 见[权限矩阵、签发与撤销](access.md)。
 - `GET /healthz` 检查进程，`GET /readyz` 检查服务可用性，`GET /leaderz` 检查写入口。后两者未就绪返回 503。`GET /v1/status`、`GET /v1/metrics`、`GET /v1/backup` 需要管理员。指标覆盖原文读取、常规配置写入、对应冲突、当前流数和过载拒绝。治理和批量写入请按事件日志统计。启用兼容入口后，额外提供 `vela_nacos_streams`、`vela_nacos_subscriptions`、`vela_nacos_stream_limit`、`vela_nacos_commits_total`、`vela_nacos_notifications_total`。通知数统计成功写出的 HTTP 变更键和 gRPC 推送帧，不保证客户端已处理。
 - 管理 GET（状态除外）从 PostgreSQL 同步后读取。原文、订阅默认使用本地快照，要求强读可加 `X-Vela-Consistency: strong`；对订阅仅在建连时生效。SSE 的 `generation` 及原文响应的 `X-Vela-Generation` 是本次快照提交序号，携带 `X-Vela-Min-Generation` 可避免访问落后副本，无法追上返回 503。`/leaderz` 保留为 `/readyz` 别名，无主从应用节点。`/v1/backup` 返回认证加密的 PostgreSQL 逻辑归档。每个应用实例同时只接受一个备份请求，冲突返回 429 和 `Retry-After`。生成归档和传输各有 5 分钟时限，控制台下载总超时为 5 分钟。请预留临时空间和网络带宽。
